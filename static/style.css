@@ -387,3 +387,5 @@ dialog h3 { margin: 0 0 12px; }
 .toast.show { opacity: 1; transform: translateX(-50%); }
 
 .grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.legal { font-size: .78em; text-align: center; }
+.legal a { color: #7cc4ff; }
