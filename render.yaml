@@ -13,11 +13,5 @@ services:
         sync: false
       - key: NEXUS_SECRET        # session signing key, generated once by Render
         generateValue: true
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
-      - key: GITHUB_CLIENT_ID
-        sync: false
-      - key: GITHUB_CLIENT_SECRET
-        sync: false
+      # Optional, add later in the service's Environment tab to enable social sign-in:
+      # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
