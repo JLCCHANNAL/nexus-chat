@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nexus</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- Sign in / sign up -->
+  <section id="auth" class="auth hidden">
+    <div class="auth-card">
+      <div class="brand"><img class="brand-mark" src="/logo.svg" alt=""> Nexus</div>
+      <p class="muted">แชทของพวกเราเอง เขียนด้วย Rust</p>
+
+      <div class="tabs" id="auth-tabs">
+        <button class="tab active" data-tab="login">เข้าสู่ระบบ</button>
+        <button class="tab" data-tab="register">สมัครสมาชิก</button>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>ชื่อผู้ใช้หรืออีเมล <input id="login-name" autocomplete="username" required></label>
+        <label>รหัสผ่าน <input id="login-password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="btn primary">เข้าสู่ระบบ</button>
+      </form>
+
+      <form id="register-form" class="auth-form hidden">
+        <label>ชื่อผู้ใช้ <input id="reg-username" autocomplete="username" required placeholder="a-z, 0-9, _ และ ."></label>
+        <label>อีเมล <span class="muted">(ไม่บังคับ ใช้ล็อกอินได้)</span> <input id="reg-email" type="email" autocomplete="email"></label>
+        <label>รหัสผ่าน <input id="reg-password" type="password" autocomplete="new-password" required placeholder="อย่างน้อย 8 ตัว"></label>
+        <button type="submit" class="btn primary">สร้างบัญชี</button>
+      </form>
+
+      <p id="auth-error" class="error"></p>
+
+      <div class="divider"><span>หรือ</span></div>
+      <div class="oauth">
+        <button class="btn oauth-btn" data-provider="google"><span class="logo g">G</span> ดำเนินการต่อด้วย Google</button>
+        <button class="btn oauth-btn" data-provider="github"><span class="logo gh">⌥</span> ดำเนินการต่อด้วย GitHub</button>
+        <button class="btn ghost" id="btn-guest">👤 ลองใช้แบบผู้เยี่ยมชม (ไม่ต้องสมัคร)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <main id="app" class="app hidden">
+    <nav class="rail">
+      <button id="btn-home" class="server-icon home" title="หน้าหลัก: เพื่อนและข้อความส่วนตัว"><img src="/logo.svg" alt="Nexus"><span id="home-badge" class="rail-badge hidden"></span></button>
+      <div class="rail-sep"></div>
+      <div id="server-list" class="server-list"></div>
+      <button id="btn-add-server" class="rail-btn" title="สร้างเซิร์ฟเวอร์">+</button>
+      <button id="btn-join-server" class="rail-btn" title="เข้าร่วมด้วยโค้ดเชิญ">↪</button>
+    </nav>
+
+    <aside class="sidebar">
+      <header class="sidebar-head" id="sidebar-head">
+        <div class="server-name-row">
+          <div id="server-name" class="server-name"></div>
+          <span id="server-menu-caret" class="caret hidden">▾</span>
+        </div>
+        <button id="btn-invite" class="chip hidden" title="คัดลอกโค้ดเชิญ"></button>
+      </header>
+      <ul id="channel-list" class="channel-list"></ul>
+      <footer class="me">
+        <button id="me-status-btn" class="me-avatar-btn" title="เปลี่ยนสถานะ"></button>
+        <div class="me-text">
+          <div id="me-name" class="me-name"></div>
+          <div id="me-sub" class="me-sub"></div>
+        </div>
+        <span id="conn-status" class="conn" title="สถานะการเชื่อมต่อ"></span>
+        <button id="btn-settings" class="icon-btn" title="ตั้งค่าโปรไฟล์">⚙</button>
+        <button id="btn-logout" class="icon-btn" title="ออกจากระบบ">⎋</button>
+      </footer>
+    </aside>
+
+    <section class="chat">
+      <div id="guest-banner" class="guest-banner hidden">
+        คุณกำลังใช้บัญชีผู้เยี่ยมชม ถ้าออกจากระบบจะเข้าบัญชีนี้ไม่ได้อีก
+        <button id="btn-claim" class="btn small primary">บันทึกบัญชี</button>
+      </div>
+      <header class="chat-head">
+        <span id="chat-hash" class="hash">#</span><span id="channel-name" class="chat-title"></span>
+        <span id="channel-topic" class="chat-topic"></span>
+        <div class="head-tools">
+          <button id="btn-pins" class="icon-btn hidden" title="ข้อความที่ปักหมุด">📌</button>
+          <input id="search-input" class="search hidden" placeholder="ค้นหาข้อความ…">
+          <button id="btn-members" class="icon-btn hidden" title="แสดง/ซ่อนรายชื่อสมาชิก">👥</button>
+        </div>
+      </header>
+      <div id="messages" class="messages"></div>
+      <div id="friends-page" class="friends-page hidden"></div>
+      <div id="typing" class="typing"></div>
+      <div id="composer-wrap" class="composer-wrap hidden">
+        <div id="reply-bar" class="reply-bar hidden">
+          <span id="reply-text"></span>
+          <button type="button" id="reply-cancel" class="icon-btn" title="ยกเลิกการตอบกลับ">✕</button>
+        </div>
+        <div id="pending" class="pending hidden"></div>
+        <form id="composer" class="composer">
+          <button type="button" id="btn-attach" class="attach" title="แนบไฟล์ (สูงสุด 10 MB)">＋</button>
+          <textarea id="composer-input" rows="1" maxlength="2000"></textarea>
+          <input type="file" id="file-input" multiple hidden>
+        </form>
+        <div class="composer-hint">Enter ส่ง • Shift+Enter ขึ้นบรรทัดใหม่ • ↑ แก้ไขข้อความล่าสุด • **หนา** *เอียง* `โค้ด` @ชื่อ</div>
+      </div>
+      <div id="drop-hint" class="drop-hint hidden">วางไฟล์ตรงนี้เพื่ออัปโหลด</div>
+    </section>
+
+    <aside id="members" class="members">
+      <div id="member-list" class="member-list"></div>
+    </aside>
+    <aside id="side-panel" class="side-panel hidden">
+      <header class="side-head"><span id="side-title"></span><button id="side-close" class="icon-btn">✕</button></header>
+      <div id="side-body" class="side-body"></div>
+    </aside>
+  </main>
+
+  <!-- Simple one-field prompt -->
+  <dialog id="dialog">
+    <form method="dialog" id="dialog-form">
+      <h3 id="dialog-title"></h3>
+      <input id="dialog-input" required>
+      <p id="dialog-error" class="error"></p>
+      <div class="row end">
+        <button value="cancel" formnovalidate class="btn">ยกเลิก</button>
+        <button value="ok" class="btn primary">ตกลง</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Large modal used for settings screens -->
+  <dialog id="modal" class="modal"></dialog>
+
+  <div id="emoji-picker" class="emoji-picker hidden"></div>
+  <div id="popup-menu" class="popup-menu hidden"></div>
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

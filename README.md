@@ -1,0 +1,154 @@
+<p align="center">
+  <img src="docs/logo-wordmark.svg" alt="Nexus" width="360">
+</p>
+
+<p align="center">
+  <b>แอปแชทคอมมิวนิตี้แบบเรียลไทม์ ที่ตั้งเซิร์ฟเวอร์เองได้ เขียนด้วย Rust</b><br>
+  A self-hosted, realtime community chat app — Rust backend, zero-build web client.
+</p>
+
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-axum%20%2B%20tokio-orange?logo=rust">
+  <img alt="SQLite" src="https://img.shields.io/badge/DB-SQLite-003B57?logo=sqlite">
+  <img alt="WebSocket" src="https://img.shields.io/badge/realtime-WebSocket-3fb6ff">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-7c5cff">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/chat.jpg" alt="หน้าแชทของ Nexus" width="820">
+</p>
+
+---
+
+## ✨ ฟีเจอร์
+
+**บัญชีและการเข้าสู่ระบบ**
+- สมัครด้วยชื่อผู้ใช้ หรืออีเมล + รหัสผ่าน (เข้ารหัสด้วย Argon2)
+- เข้าสู่ระบบด้วย **Google** และ **GitHub** (OAuth 2.0 พร้อมกันการปลอมคำขอด้วย state + cookie)
+- **โหมดผู้เยี่ยมชม** เข้าใช้ได้ทันทีโดยไม่ต้องสมัคร แล้วค่อยบันทึกบัญชีหรือผูกกับ Google/GitHub ภายหลัง
+- โปรไฟล์: รูปโปรไฟล์ ชื่อที่แสดง คำอธิบายตัวเอง และสถานะข้อความ
+- สถานะ: ออนไลน์ / ไม่อยู่ / ห้ามรบกวน (ปิดแจ้งเตือน) / ซ่อนตัว
+
+**แชท**
+- ข้อความเรียลไทม์ผ่าน WebSocket พร้อมสถานะ "กำลังพิมพ์..."
+- แก้ไข ลบ ตอบกลับ รีแอคชันด้วยอีโมจิ และปักหมุดข้อความ
+- แนบไฟล์และรูปได้ (ลากวาง หรือวางจากคลิปบอร์ด)
+- จัดรูปแบบข้อความ: `**หนา**` `*เอียง*` `~~ขีดฆ่า~~` `` `โค้ด` `` บล็อกโค้ด และลิงก์
+- @แท็กชื่อ พร้อมไฮไลต์ ตัวเลขแจ้งเตือน และแจ้งเตือนบนเดสก์ท็อป
+- ค้นหาข้อความทั้งเซิร์ฟเวอร์ หรือในแชทส่วนตัว
+
+**เซิร์ฟเวอร์และคอมมิวนิตี้**
+- สร้างเซิร์ฟเวอร์ ตั้งไอคอน และเชิญเพื่อนด้วยโค้ดเชิญ (สร้างโค้ดใหม่ได้)
+- หมวดหมู่ห้อง (พับเก็บได้) และหัวข้อของแต่ละห้อง
+- **ยศและสิทธิ์**: ยศมีสี ลำดับชั้น และสิทธิ์ 10 แบบ เช่น จัดการห้อง จัดการข้อความ เตะ แบน
+- กฎลำดับยศ: จัดการได้เฉพาะคนหรือยศที่ต่ำกว่าตัวเอง และให้สิทธิ์ที่ตัวเองไม่มีไม่ได้
+- เตะ แบน (พร้อมเหตุผล) ยกเลิกแบน และออกจากเซิร์ฟเวอร์
+
+**เพื่อนและข้อความส่วนตัว**
+- ส่งคำขอเป็นเพื่อน ตอบรับ ปฏิเสธ ลบเพื่อน และบล็อก
+- ข้อความส่วนตัว (DM) กับเพื่อน หรือคนที่อยู่เซิร์ฟเวอร์เดียวกัน คนที่ถูกบล็อกจะส่งหาไม่ได้
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/login.jpg" alt="หน้าเข้าสู่ระบบ"></td>
+    <td><img src="docs/screenshots/friends.jpg" alt="หน้าเพื่อน"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/profile.jpg" alt="การ์ดโปรไฟล์และยศ"></td>
+    <td><img src="docs/screenshots/roles.jpg" alt="ตั้งค่ายศและสิทธิ์"></td>
+  </tr>
+</table>
+
+## 🚀 เริ่มใช้งาน
+
+ต้องมี [Rust](https://rustup.rs) (stable) ส่วนบน Windows ต้องมี Visual Studio Build Tools (C++) ด้วย
+
+```bash
+git clone https://github.com/JLCCHANNAL/nexus-chat.git
+cd nexus-chat
+cargo run --release
+```
+
+แล้วเปิด <http://localhost:3000> ระบบจะสร้างฐานข้อมูล `nexus.db` และโฟลเดอร์ `uploads/` ให้เองตอนรันครั้งแรก
+
+> **Windows:** ใช้ `.\run.ps1` ได้เลย สคริปต์นี้แยกไฟล์ build ออกไปไว้ที่ `%LOCALAPPDATA%\nexus-target` เพื่อเลี่ยงปัญหาไฟล์ถูกล็อก
+
+### ตั้งค่าเข้าสู่ระบบด้วย Google / GitHub (ไม่บังคับ)
+
+1. คัดลอก `.env.example` เป็น `.env`
+2. **Google:** สร้าง OAuth Client ID (ประเภท Web application) ที่ [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
+   แล้วเพิ่ม Authorized redirect URI เป็น `http://localhost:3000/auth/google/callback`
+3. **GitHub:** สร้าง OAuth App ที่ [GitHub Developer settings](https://github.com/settings/developers)
+   แล้วตั้ง Authorization callback URL เป็น `http://localhost:3000/auth/github/callback`
+4. ใส่ Client ID และ Secret ลงใน `.env` แล้วรีสตาร์ทเซิร์ฟเวอร์ ปุ่มเข้าสู่ระบบจะใช้งานได้ทันที
+
+ถ้านำขึ้นเซิร์ฟเวอร์จริง ให้ตั้ง `PUBLIC_URL` เป็นโดเมนจริง (เช่น `https://chat.example.com`) และแก้ redirect URI ให้ตรงกัน
+
+## 🏗️ สถาปัตยกรรม
+
+```
+Browser (HTML/CSS/JS ล้วน)
+   │  REST  /api/*          ──►  axum handlers  ──►  SQLite (sqlx)
+   │  WebSocket  /ws        ◄──  broadcast bus (tokio) — ส่งเฉพาะคนที่ควรเห็น
+   │  OAuth  /auth/*        ──►  Google / GitHub
+   └  Files  /files/{id}    ──►  uploads/
+```
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| [`src/main.rs`](src/main.rs) | อ่านค่าตั้งค่า เริ่มเซิร์ฟเวอร์ และกำหนด route |
+| [`src/db.rs`](src/db.rs) | สร้างตารางและอัปเกรดฐานข้อมูลเดิมอัตโนมัติ |
+| [`src/users.rs`](src/users.rs) | สมัคร เข้าสู่ระบบ ผู้เยี่ยมชม โปรไฟล์ สถานะ และเพื่อน |
+| [`src/oauth.rs`](src/oauth.rs) | เข้าสู่ระบบด้วย Google / GitHub และผูกบัญชี |
+| [`src/servers.rs`](src/servers.rs) | เซิร์ฟเวอร์ ห้อง หมวดหมู่ ยศ สมาชิก และการแบน |
+| [`src/perms.rs`](src/perms.rs) | คำนวณสิทธิ์จากยศ (bit flags) และลำดับชั้น |
+| [`src/messages.rs`](src/messages.rs) | ข้อความ รีแอคชัน ปักหมุด ค้นหา และไฟล์แนบ |
+| [`src/dms.rs`](src/dms.rs) | ข้อความส่วนตัว |
+| [`src/gateway.rs`](src/gateway.rs) | WebSocket gateway และสถานะออนไลน์ |
+| [`static/`](static/) | หน้าเว็บ ไม่ต้อง build |
+
+### ความปลอดภัย
+- รหัสผ่านเข้ารหัสด้วย Argon2 และยืนยันตัวตนด้วย JWT
+- เซิร์ฟเวอร์ตรวจสิทธิ์ทุกคำขอ (หน้าเว็บแค่ซ่อนปุ่มเพื่อความสะดวก)
+- ข้อความแสดงแบบ escape ก่อนจัดรูปแบบ จึงกัน XSS ได้
+- ไฟล์ที่ไม่ใช่รูปภาพจะถูกบังคับให้ดาวน์โหลด (`Content-Disposition: attachment` + `nosniff`)
+- OAuth ใช้ state ที่เซ็นแล้วคู่กับ cookie แบบ HttpOnly และไม่รวมบัญชีอัตโนมัติจากอีเมลที่ยังไม่ยืนยัน
+
+## 📡 API (ย่อ)
+
+<details>
+<summary>ดูรายการ endpoint</summary>
+
+```
+POST /api/auth/register | /api/auth/login | /api/auth/guest      GET /api/auth/providers
+GET|PATCH /api/me        POST /api/me/claim        GET /api/users/{id}
+GET|POST /api/relationships     PUT|DELETE /api/relationships/{id}     POST /api/relationships/{id}/block
+
+GET|POST /api/servers    POST /api/servers/join    PATCH|DELETE /api/servers/{id}    POST /api/servers/{id}/invite
+GET|POST /api/servers/{id}/channels    PATCH|DELETE /api/channels/{id}
+GET|POST /api/servers/{id}/categories  PATCH|DELETE /api/categories/{id}
+GET|POST /api/servers/{id}/roles       PATCH|DELETE /api/roles/{id}     POST /api/roles/{id}/move
+GET /api/servers/{id}/members          DELETE /api/servers/{id}/members/{user|@me}
+PUT|DELETE /api/servers/{id}/members/{user}/roles/{role}
+GET /api/servers/{id}/bans             PUT|DELETE /api/servers/{id}/bans/{user}
+
+GET|POST /api/channels/{id}/messages   PATCH|DELETE /api/messages/{id}
+PUT|DELETE /api/messages/{id}/reactions/{emoji}    PUT|DELETE /api/messages/{id}/pin
+GET /api/channels/{id}/pins            GET /api/search?q=&server_id=|channel_id=
+POST /api/uploads                      GET /files/{id}
+GET|POST /api/dms
+
+WS /ws?token=…   events: READY, MESSAGE_*, REACTION_*, CHANNEL_*, CATEGORY_*, SERVER_*,
+                 MEMBER_*, ROLES_UPDATE, USER_UPDATE, PRESENCE_UPDATE, TYPING_START, RELATIONSHIP_*
+```
+</details>
+
+## 🗺️ แผนต่อไป
+- [ ] ห้องเสียงและวิดีโอ (WebRTC)
+- [ ] ยืนยันอีเมลและรีเซ็ตรหัสผ่าน
+- [ ] สิทธิ์รายห้อง (channel overrides)
+- [ ] แอปเดสก์ท็อปด้วย Tauri
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 JLCCHANNAL

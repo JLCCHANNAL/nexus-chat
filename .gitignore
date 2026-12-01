@@ -1,0 +1,19 @@
+# Build output
+/target
+
+# Local data — never commit
+*.db
+*.db-wal
+*.db-shm
+nexus_secret.key
+haven_secret.key
+/uploads/
+
+# Secrets (copy .env.example to .env)
+.env
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
