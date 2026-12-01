@@ -50,14 +50,14 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: AuthUser) {
     let mut events = state.events.subscribe();
 
     let mut servers: HashSet<String> =
-        sqlx::query_as::<_, (String,)>("SELECT server_id FROM members WHERE user_id = ?")
+        sqlx::query_as::<_, (String,)>("SELECT server_id FROM members WHERE user_id = $1")
             .bind(&user.id)
             .fetch_all(&state.db)
             .await
             .map(|rows| rows.into_iter().map(|r| r.0).collect())
             .unwrap_or_default();
 
-    let chosen: String = sqlx::query_as::<_, (String,)>("SELECT status FROM users WHERE id = ?")
+    let chosen: String = sqlx::query_as::<_, (String,)>("SELECT status FROM users WHERE id = $1")
         .bind(&user.id)
         .fetch_one(&state.db)
         .await

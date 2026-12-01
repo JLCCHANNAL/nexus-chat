@@ -10,7 +10,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use crate::{
     api::{is_member, new_id, now_ms, public_user, PublicUser, USER_COLS},
@@ -98,39 +98,39 @@ pub struct Member {
 
 // ---------- helpers ----------
 
-async fn get_server(db: &SqlitePool, id: &str) -> Result<Server, AppError> {
-    sqlx::query_as(&format!("SELECT {SERVER_COLS} FROM servers s WHERE s.id = ?"))
+async fn get_server(db: &PgPool, id: &str) -> Result<Server, AppError> {
+    sqlx::query_as(&format!("SELECT {SERVER_COLS} FROM servers s WHERE s.id = $1"))
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found("ไม่พบเซิร์ฟเวอร์นี้"))
 }
 
-async fn get_channel(db: &SqlitePool, id: &str) -> Result<Channel, AppError> {
-    sqlx::query_as(&format!("SELECT {CHANNEL_COLS} FROM channels WHERE id = ? AND server_id IS NOT NULL"))
+async fn get_channel(db: &PgPool, id: &str) -> Result<Channel, AppError> {
+    sqlx::query_as(&format!("SELECT {CHANNEL_COLS} FROM channels WHERE id = $1 AND server_id IS NOT NULL"))
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found("ไม่พบห้องนี้"))
 }
 
-async fn get_role(db: &SqlitePool, id: &str) -> Result<Role, AppError> {
-    sqlx::query_as("SELECT * FROM roles WHERE id = ?")
+async fn get_role(db: &PgPool, id: &str) -> Result<Role, AppError> {
+    sqlx::query_as("SELECT * FROM roles WHERE id = $1")
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found("ไม่พบยศนี้"))
 }
 
-async fn roles_of(db: &SqlitePool, server_id: &str) -> Result<Vec<Role>, AppError> {
-    Ok(sqlx::query_as("SELECT * FROM roles WHERE server_id = ? ORDER BY position DESC, created_at")
+async fn roles_of(db: &PgPool, server_id: &str) -> Result<Vec<Role>, AppError> {
+    Ok(sqlx::query_as("SELECT * FROM roles WHERE server_id = $1 ORDER BY position DESC, created_at")
         .bind(server_id)
         .fetch_all(db)
         .await?)
 }
 
-async fn member_role_ids(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<Vec<String>, AppError> {
-    Ok(sqlx::query_as::<_, (String,)>("SELECT role_id FROM member_roles WHERE server_id = ? AND user_id = ?")
+async fn member_role_ids(db: &PgPool, server_id: &str, user_id: &str) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_as::<_, (String,)>("SELECT role_id FROM member_roles WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .fetch_all(db)
@@ -140,8 +140,8 @@ async fn member_role_ids(db: &SqlitePool, server_id: &str, user_id: &str) -> Res
         .collect())
 }
 
-async fn load_member(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<Member, AppError> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT joined_at FROM members WHERE server_id = ? AND user_id = ?")
+async fn load_member(db: &PgPool, server_id: &str, user_id: &str) -> Result<Member, AppError> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT joined_at FROM members WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .fetch_optional(db)
@@ -155,15 +155,15 @@ async fn load_member(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<
 }
 
 /// Renumbers non-default roles 1..n keeping their order, so positions stay unique.
-async fn normalize_roles(db: &SqlitePool, server_id: &str) -> Result<(), AppError> {
+async fn normalize_roles(db: &PgPool, server_id: &str) -> Result<(), AppError> {
     let ids: Vec<(String,)> = sqlx::query_as(
-        "SELECT id FROM roles WHERE server_id = ? AND is_default = 0 ORDER BY position, created_at",
+        "SELECT id FROM roles WHERE server_id = $1 AND is_default = FALSE ORDER BY position, created_at",
     )
     .bind(server_id)
     .fetch_all(db)
     .await?;
     for (i, (id,)) in ids.iter().enumerate() {
-        sqlx::query("UPDATE roles SET position = ? WHERE id = ?").bind(i as i64 + 1).bind(id).execute(db).await?;
+        sqlx::query("UPDATE roles SET position = $1 WHERE id = $2").bind(i as i64 + 1).bind(id).execute(db).await?;
     }
     Ok(())
 }
@@ -204,8 +204,8 @@ fn valid_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
-async fn check_image_upload(db: &SqlitePool, id: &str, user_id: &str) -> Result<(), AppError> {
-    let row: Option<(String,)> = sqlx::query_as("SELECT content_type FROM attachments WHERE id = ? AND uploader_id = ?")
+async fn check_image_upload(db: &PgPool, id: &str, user_id: &str) -> Result<(), AppError> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT content_type FROM attachments WHERE id = $1 AND uploader_id = $2")
         .bind(id)
         .bind(user_id)
         .fetch_optional(db)
@@ -217,7 +217,7 @@ async fn check_image_upload(db: &SqlitePool, id: &str, user_id: &str) -> Result<
 }
 
 /// Checks that `me` may moderate `target` (kick/ban): not themselves, not the owner, and ranked lower.
-async fn check_can_moderate(db: &SqlitePool, server: &Server, me: &MemberPerms, me_id: &str, target: &str) -> Result<(), AppError> {
+async fn check_can_moderate(db: &PgPool, server: &Server, me: &MemberPerms, me_id: &str, target: &str) -> Result<(), AppError> {
     if target == me_id {
         return Err(AppError::bad_request("ทำกับตัวเองไม่ได้"));
     }
@@ -238,7 +238,7 @@ async fn check_can_moderate(db: &SqlitePool, server: &Server, me: &MemberPerms, 
 async fn list_servers(State(st): State<AppState>, user: AuthUser) -> ApiResult<Vec<Server>> {
     let servers = sqlx::query_as(&format!(
         "SELECT {SERVER_COLS} FROM servers s JOIN members m ON m.server_id = s.id
-         WHERE m.user_id = ? ORDER BY m.joined_at"
+         WHERE m.user_id = $1 ORDER BY m.joined_at"
     ))
     .bind(&user.id)
     .fetch_all(&st.db)
@@ -257,7 +257,7 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
     let id = new_id();
     let category = new_id();
     let mut tx = st.db.begin().await?;
-    sqlx::query("INSERT INTO servers (id, name, owner_id, invite_code, created_at) VALUES (?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO servers (id, name, owner_id, invite_code, created_at) VALUES ($1, $2, $3, $4, $5)")
         .bind(&id)
         .bind(&name)
         .bind(&user.id)
@@ -265,7 +265,7 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
         .bind(now)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3)")
         .bind(&id)
         .bind(&user.id)
         .bind(now)
@@ -273,7 +273,7 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
         .await?;
     sqlx::query(
         "INSERT INTO roles (id, server_id, name, position, permissions, is_default, created_at)
-         VALUES (?, ?, '@everyone', 0, ?, 1, ?)",
+         VALUES ($1, $2, '@everyone', 0, $3, TRUE, $4)",
     )
     .bind(new_id())
     .bind(&id)
@@ -281,7 +281,7 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
     .bind(now)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("INSERT INTO categories (id, server_id, name, position, created_at) VALUES (?, ?, ?, 0, ?)")
+    sqlx::query("INSERT INTO categories (id, server_id, name, position, created_at) VALUES ($1, $2, $3, 0, $4)")
         .bind(&category)
         .bind(&id)
         .bind("ห้องข้อความ")
@@ -290,7 +290,7 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
         .await?;
     sqlx::query(
         "INSERT INTO channels (id, server_id, name, created_at, category_id, position, topic)
-         VALUES (?, ?, 'ทั่วไป', ?, ?, 0, 'คุยเรื่องทั่วไป')",
+         VALUES ($1, $2, 'ทั่วไป', $3, $4, 0, 'คุยเรื่องทั่วไป')",
     )
     .bind(new_id())
     .bind(&id)
@@ -311,12 +311,12 @@ struct JoinBody {
 }
 
 async fn join_server(State(st): State<AppState>, user: AuthUser, Json(b): Json<JoinBody>) -> ApiResult<Server> {
-    let server: Option<Server> = sqlx::query_as(&format!("SELECT {SERVER_COLS} FROM servers s WHERE s.invite_code = ?"))
+    let server: Option<Server> = sqlx::query_as(&format!("SELECT {SERVER_COLS} FROM servers s WHERE s.invite_code = $1"))
         .bind(b.invite_code.trim())
         .fetch_optional(&st.db)
         .await?;
     let server = server.ok_or_else(|| AppError::not_found("ไม่พบโค้ดเชิญนี้ หรือโค้ดถูกเปลี่ยนแล้ว"))?;
-    let banned: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM bans WHERE server_id = ? AND user_id = ?")
+    let banned: Option<(i64,)> = sqlx::query_as("SELECT 1::BIGINT FROM bans WHERE server_id = $1 AND user_id = $2")
         .bind(&server.id)
         .bind(&user.id)
         .fetch_optional(&st.db)
@@ -324,7 +324,7 @@ async fn join_server(State(st): State<AppState>, user: AuthUser, Json(b): Json<J
     if banned.is_some() {
         return Err(AppError::forbidden("คุณถูกแบนจากเซิร์ฟเวอร์นี้"));
     }
-    let res = sqlx::query("INSERT OR IGNORE INTO members (server_id, user_id, joined_at) VALUES (?, ?, ?)")
+    let res = sqlx::query("INSERT INTO members (server_id, user_id, joined_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
         .bind(&server.id)
         .bind(&user.id)
         .bind(now_ms())
@@ -353,15 +353,15 @@ async fn update_server(
     member_perms(&st.db, &id, &user.id).await?.require(perms::MANAGE_SERVER)?;
     if let Some(name) = &b.name {
         let name = plain_name(name, 50, "ชื่อเซิร์ฟเวอร์")?;
-        sqlx::query("UPDATE servers SET name = ? WHERE id = ?").bind(name).bind(&id).execute(&st.db).await?;
+        sqlx::query("UPDATE servers SET name = $1 WHERE id = $2").bind(name).bind(&id).execute(&st.db).await?;
     }
     match b.icon_id.as_deref() {
         Some("") => {
-            sqlx::query("UPDATE servers SET icon_id = NULL WHERE id = ?").bind(&id).execute(&st.db).await?;
+            sqlx::query("UPDATE servers SET icon_id = NULL WHERE id = $1").bind(&id).execute(&st.db).await?;
         }
         Some(icon) => {
             check_image_upload(&st.db, icon, &user.id).await?;
-            sqlx::query("UPDATE servers SET icon_id = ? WHERE id = ?").bind(icon).bind(&id).execute(&st.db).await?;
+            sqlx::query("UPDATE servers SET icon_id = $1 WHERE id = $2").bind(icon).bind(&id).execute(&st.db).await?;
         }
         None => {}
     }
@@ -375,14 +375,14 @@ async fn delete_server(State(st): State<AppState>, user: AuthUser, Path(id): Pat
     if server.owner_id != user.id {
         return Err(AppError::forbidden("เฉพาะเจ้าของเท่านั้นที่ลบเซิร์ฟเวอร์ได้"));
     }
-    sqlx::query("DELETE FROM servers WHERE id = ?").bind(&id).execute(&st.db).await?;
+    sqlx::query("DELETE FROM servers WHERE id = $1").bind(&id).execute(&st.db).await?;
     st.emit("SERVER_DELETE", Audience::Server(id.clone()), json!({ "id": id }));
     Ok(Json(json!({ "ok": true })))
 }
 
 async fn reset_invite(State(st): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Server> {
     member_perms(&st.db, &id, &user.id).await?.require(perms::MANAGE_SERVER)?;
-    sqlx::query("UPDATE servers SET invite_code = ? WHERE id = ?")
+    sqlx::query("UPDATE servers SET invite_code = $1 WHERE id = $2")
         .bind(&new_id()[..8])
         .bind(&id)
         .execute(&st.db)
@@ -398,7 +398,7 @@ async fn list_channels(State(st): State<AppState>, user: AuthUser, Path(id): Pat
     member_perms(&st.db, &id, &user.id).await?;
     Ok(Json(
         sqlx::query_as(&format!(
-            "SELECT {CHANNEL_COLS} FROM channels WHERE server_id = ? ORDER BY position, created_at"
+            "SELECT {CHANNEL_COLS} FROM channels WHERE server_id = $1 ORDER BY position, created_at"
         ))
         .bind(&id)
         .fetch_all(&st.db)
@@ -409,15 +409,15 @@ async fn list_channels(State(st): State<AppState>, user: AuthUser, Path(id): Pat
 async fn list_categories(State(st): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Vec<Category>> {
     member_perms(&st.db, &id, &user.id).await?;
     Ok(Json(
-        sqlx::query_as("SELECT * FROM categories WHERE server_id = ? ORDER BY position, created_at")
+        sqlx::query_as("SELECT * FROM categories WHERE server_id = $1 ORDER BY position, created_at")
             .bind(&id)
             .fetch_all(&st.db)
             .await?,
     ))
 }
 
-async fn check_category(db: &SqlitePool, server_id: &str, category_id: &str) -> Result<(), AppError> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM categories WHERE id = ? AND server_id = ?")
+async fn check_category(db: &PgPool, server_id: &str, category_id: &str) -> Result<(), AppError> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1::BIGINT FROM categories WHERE id = $1 AND server_id = $2")
         .bind(category_id)
         .bind(server_id)
         .fetch_optional(db)
@@ -449,13 +449,13 @@ async fn create_channel(
     if topic.as_ref().is_some_and(|t| t.chars().count() > 300) {
         return Err(AppError::bad_request("หัวข้อห้องยาวได้ไม่เกิน 300 ตัว"));
     }
-    let (pos,): (i64,) = sqlx::query_as("SELECT COALESCE(MAX(position), -1) + 1 FROM channels WHERE server_id = ?")
+    let (pos,): (i64,) = sqlx::query_as("SELECT (COALESCE(MAX(position), -1) + 1)::BIGINT FROM channels WHERE server_id = $1")
         .bind(&server_id)
         .fetch_one(&st.db)
         .await?;
     let id = new_id();
     sqlx::query(
-        "INSERT INTO channels (id, server_id, name, created_at, category_id, position, topic) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO channels (id, server_id, name, created_at, category_id, position, topic) VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&id)
     .bind(&server_id)
@@ -481,14 +481,14 @@ async fn update_channel(
     member_perms(&st.db, &ch.server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
     if let Some(name) = &b.name {
         let name = channel_name(name)?;
-        sqlx::query("UPDATE channels SET name = ? WHERE id = ?").bind(name).bind(&id).execute(&st.db).await?;
+        sqlx::query("UPDATE channels SET name = $1 WHERE id = $2").bind(name).bind(&id).execute(&st.db).await?;
     }
     if let Some(topic) = &b.topic {
         let topic = topic.trim();
         if topic.chars().count() > 300 {
             return Err(AppError::bad_request("หัวข้อห้องยาวได้ไม่เกิน 300 ตัว"));
         }
-        sqlx::query("UPDATE channels SET topic = ? WHERE id = ?")
+        sqlx::query("UPDATE channels SET topic = $1 WHERE id = $2")
             .bind(if topic.is_empty() { None } else { Some(topic) })
             .bind(&id)
             .execute(&st.db)
@@ -498,7 +498,7 @@ async fn update_channel(
         if !cat.is_empty() {
             check_category(&st.db, &ch.server_id, cat).await?;
         }
-        sqlx::query("UPDATE channels SET category_id = ? WHERE id = ?")
+        sqlx::query("UPDATE channels SET category_id = $1 WHERE id = $2")
             .bind(if cat.is_empty() { None } else { Some(cat) })
             .bind(&id)
             .execute(&st.db)
@@ -512,7 +512,7 @@ async fn update_channel(
 async fn delete_channel(State(st): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let ch = get_channel(&st.db, &id).await?;
     member_perms(&st.db, &ch.server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
-    sqlx::query("DELETE FROM channels WHERE id = ?").bind(&id).execute(&st.db).await?;
+    sqlx::query("DELETE FROM channels WHERE id = $1").bind(&id).execute(&st.db).await?;
     st.emit("CHANNEL_DELETE", Audience::Server(ch.server_id.clone()), json!({ "id": id, "server_id": ch.server_id }));
     Ok(Json(json!({ "ok": true })))
 }
@@ -525,12 +525,12 @@ async fn create_category(
 ) -> ApiResult<Category> {
     member_perms(&st.db, &server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
     let name = plain_name(&b.name, 40, "ชื่อหมวดหมู่")?;
-    let (pos,): (i64,) = sqlx::query_as("SELECT COALESCE(MAX(position), -1) + 1 FROM categories WHERE server_id = ?")
+    let (pos,): (i64,) = sqlx::query_as("SELECT (COALESCE(MAX(position), -1) + 1)::BIGINT FROM categories WHERE server_id = $1")
         .bind(&server_id)
         .fetch_one(&st.db)
         .await?;
     let id = new_id();
-    sqlx::query("INSERT INTO categories (id, server_id, name, position, created_at) VALUES (?, ?, ?, ?, ?)")
+    sqlx::query("INSERT INTO categories (id, server_id, name, position, created_at) VALUES ($1, $2, $3, $4, $5)")
         .bind(&id)
         .bind(&server_id)
         .bind(&name)
@@ -538,13 +538,13 @@ async fn create_category(
         .bind(now_ms())
         .execute(&st.db)
         .await?;
-    let cat: Category = sqlx::query_as("SELECT * FROM categories WHERE id = ?").bind(&id).fetch_one(&st.db).await?;
+    let cat: Category = sqlx::query_as("SELECT * FROM categories WHERE id = $1").bind(&id).fetch_one(&st.db).await?;
     st.emit("CATEGORY_CREATE", Audience::Server(server_id), &cat);
     Ok(Json(cat))
 }
 
-async fn category_server(db: &SqlitePool, id: &str) -> Result<String, AppError> {
-    let row: Option<(String,)> = sqlx::query_as("SELECT server_id FROM categories WHERE id = ?")
+async fn category_server(db: &PgPool, id: &str) -> Result<String, AppError> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT server_id FROM categories WHERE id = $1")
         .bind(id)
         .fetch_optional(db)
         .await?;
@@ -560,8 +560,8 @@ async fn update_category(
     let server_id = category_server(&st.db, &id).await?;
     member_perms(&st.db, &server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
     let name = plain_name(&b.name, 40, "ชื่อหมวดหมู่")?;
-    sqlx::query("UPDATE categories SET name = ? WHERE id = ?").bind(name).bind(&id).execute(&st.db).await?;
-    let cat: Category = sqlx::query_as("SELECT * FROM categories WHERE id = ?").bind(&id).fetch_one(&st.db).await?;
+    sqlx::query("UPDATE categories SET name = $1 WHERE id = $2").bind(name).bind(&id).execute(&st.db).await?;
+    let cat: Category = sqlx::query_as("SELECT * FROM categories WHERE id = $1").bind(&id).fetch_one(&st.db).await?;
     st.emit("CATEGORY_UPDATE", Audience::Server(server_id), &cat);
     Ok(Json(cat))
 }
@@ -570,8 +570,8 @@ async fn update_category(
 async fn delete_category(State(st): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Value> {
     let server_id = category_server(&st.db, &id).await?;
     member_perms(&st.db, &server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
-    sqlx::query("UPDATE channels SET category_id = NULL WHERE category_id = ?").bind(&id).execute(&st.db).await?;
-    sqlx::query("DELETE FROM categories WHERE id = ?").bind(&id).execute(&st.db).await?;
+    sqlx::query("UPDATE channels SET category_id = NULL WHERE category_id = $1").bind(&id).execute(&st.db).await?;
+    sqlx::query("DELETE FROM categories WHERE id = $1").bind(&id).execute(&st.db).await?;
     st.emit("CATEGORY_DELETE", Audience::Server(server_id.clone()), json!({ "id": id, "server_id": server_id }));
     Ok(Json(json!({ "ok": true })))
 }
@@ -582,19 +582,19 @@ async fn list_members(State(st): State<AppState>, user: AuthUser, Path(id): Path
     member_perms(&st.db, &id, &user.id).await?;
     let users: Vec<PublicUser> = sqlx::query_as(&format!(
         "SELECT {USER_COLS} FROM users u JOIN members m ON m.user_id = u.id
-         WHERE m.server_id = ? ORDER BY COALESCE(u.display_name, u.username)"
+         WHERE m.server_id = $1 ORDER BY COALESCE(u.display_name, u.username)"
     ))
     .bind(&id)
     .fetch_all(&st.db)
     .await?;
-    let joined: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT user_id, joined_at FROM members WHERE server_id = ?")
+    let joined: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT user_id, joined_at FROM members WHERE server_id = $1")
         .bind(&id)
         .fetch_all(&st.db)
         .await?
         .into_iter()
         .collect();
     let mut roles: HashMap<String, Vec<String>> = HashMap::new();
-    for (uid, rid) in sqlx::query_as::<_, (String, String)>("SELECT user_id, role_id FROM member_roles WHERE server_id = ?")
+    for (uid, rid) in sqlx::query_as::<_, (String, String)>("SELECT user_id, role_id FROM member_roles WHERE server_id = $1")
         .bind(&id)
         .fetch_all(&st.db)
         .await?
@@ -614,12 +614,12 @@ async fn list_members(State(st): State<AppState>, user: AuthUser, Path(id): Path
 }
 
 async fn drop_member(st: &AppState, server_id: &str, user_id: &str, reason: &str) -> Result<(), AppError> {
-    sqlx::query("DELETE FROM member_roles WHERE server_id = ? AND user_id = ?")
+    sqlx::query("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .execute(&st.db)
         .await?;
-    let res = sqlx::query("DELETE FROM members WHERE server_id = ? AND user_id = ?")
+    let res = sqlx::query("DELETE FROM members WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
         .execute(&st.db)
@@ -677,7 +677,7 @@ async fn add_member_role(
     if !is_member(&st.db, &server_id, &target).await? {
         return Err(AppError::not_found("ผู้ใช้นี้ไม่ได้อยู่ในเซิร์ฟเวอร์"));
     }
-    sqlx::query("INSERT OR IGNORE INTO member_roles (server_id, user_id, role_id) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
         .bind(&server_id)
         .bind(&target)
         .bind(&role_id)
@@ -693,7 +693,7 @@ async fn remove_member_role(
     Path((server_id, target, role_id)): Path<(String, String, String)>,
 ) -> ApiResult<Value> {
     role_for_assignment(&st, &server_id, &user.id, &role_id).await?;
-    sqlx::query("DELETE FROM member_roles WHERE server_id = ? AND user_id = ? AND role_id = ?")
+    sqlx::query("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3")
         .bind(&server_id)
         .bind(&target)
         .bind(&role_id)
@@ -741,14 +741,14 @@ async fn create_role(
     }
     let permissions = check_grant(&me, b.permissions.unwrap_or(0))?;
     // New roles start at the bottom (just above @everyone).
-    sqlx::query("UPDATE roles SET position = position + 1 WHERE server_id = ? AND is_default = 0")
+    sqlx::query("UPDATE roles SET position = position + 1 WHERE server_id = $1 AND is_default = FALSE")
         .bind(&server_id)
         .execute(&st.db)
         .await?;
     let id = new_id();
     sqlx::query(
         "INSERT INTO roles (id, server_id, name, color, position, permissions, is_default, created_at)
-         VALUES (?, ?, ?, ?, 1, ?, 0, ?)",
+         VALUES ($1, $2, $3, $4, 1, $5, FALSE, $6)",
     )
     .bind(&id)
     .bind(&server_id)
@@ -779,13 +779,13 @@ async fn update_role(
             return Err(AppError::bad_request("เปลี่ยนชื่อ @everyone ไม่ได้"));
         }
         let name = plain_name(name, 32, "ชื่อยศ")?;
-        sqlx::query("UPDATE roles SET name = ? WHERE id = ?").bind(name).bind(&id).execute(&st.db).await?;
+        sqlx::query("UPDATE roles SET name = $1 WHERE id = $2").bind(name).bind(&id).execute(&st.db).await?;
     }
     if let Some(color) = &b.color {
         if !color.is_empty() && !valid_color(color) {
             return Err(AppError::bad_request("สีต้องเป็นรูปแบบ #rrggbb"));
         }
-        sqlx::query("UPDATE roles SET color = ? WHERE id = ?")
+        sqlx::query("UPDATE roles SET color = $1 WHERE id = $2")
             .bind(if color.is_empty() { None } else { Some(color) })
             .bind(&id)
             .execute(&st.db)
@@ -793,7 +793,7 @@ async fn update_role(
     }
     if let Some(p) = b.permissions {
         let p = check_grant(&me, p)?;
-        sqlx::query("UPDATE roles SET permissions = ? WHERE id = ?").bind(p).bind(&id).execute(&st.db).await?;
+        sqlx::query("UPDATE roles SET permissions = $1 WHERE id = $2").bind(p).bind(&id).execute(&st.db).await?;
     }
     emit_roles(&st, &role.server_id).await?;
     Ok(Json(get_role(&st.db, &id).await?))
@@ -809,11 +809,11 @@ async fn delete_role(State(st): State<AppState>, user: AuthUser, Path(id): Path<
     if !me.outranks(role.position) {
         return Err(AppError::forbidden("จัดการได้เฉพาะยศที่ต่ำกว่ายศของคุณ"));
     }
-    let holders: Vec<(String,)> = sqlx::query_as("SELECT user_id FROM member_roles WHERE role_id = ?")
+    let holders: Vec<(String,)> = sqlx::query_as("SELECT user_id FROM member_roles WHERE role_id = $1")
         .bind(&id)
         .fetch_all(&st.db)
         .await?;
-    sqlx::query("DELETE FROM roles WHERE id = ?").bind(&id).execute(&st.db).await?;
+    sqlx::query("DELETE FROM roles WHERE id = $1").bind(&id).execute(&st.db).await?;
     normalize_roles(&st.db, &role.server_id).await?;
     emit_roles(&st, &role.server_id).await?;
     for (uid,) in holders {
@@ -848,7 +848,7 @@ async fn move_role(
         _ => return Err(AppError::bad_request("direction ต้องเป็น up หรือ down")),
     };
     let neighbor: Option<(String,)> =
-        sqlx::query_as("SELECT id FROM roles WHERE server_id = ? AND is_default = 0 AND position = ?")
+        sqlx::query_as("SELECT id FROM roles WHERE server_id = $1 AND is_default = FALSE AND position = $2")
             .bind(&role.server_id)
             .bind(target_pos)
             .fetch_optional(&st.db)
@@ -859,8 +859,8 @@ async fn move_role(
     if !me.outranks(role.position.max(target_pos)) {
         return Err(AppError::forbidden("จัดการได้เฉพาะยศที่ต่ำกว่ายศของคุณ"));
     }
-    sqlx::query("UPDATE roles SET position = ? WHERE id = ?").bind(role.position).bind(&neighbor).execute(&st.db).await?;
-    sqlx::query("UPDATE roles SET position = ? WHERE id = ?").bind(target_pos).bind(&id).execute(&st.db).await?;
+    sqlx::query("UPDATE roles SET position = $1 WHERE id = $2").bind(role.position).bind(&neighbor).execute(&st.db).await?;
+    sqlx::query("UPDATE roles SET position = $1 WHERE id = $2").bind(target_pos).bind(&id).execute(&st.db).await?;
     emit_roles(&st, &role.server_id).await?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -877,7 +877,7 @@ struct BanOut {
 async fn list_bans(State(st): State<AppState>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Vec<BanOut>> {
     member_perms(&st.db, &id, &user.id).await?.require(perms::BAN_MEMBERS)?;
     let rows: Vec<(String, Option<String>, i64)> =
-        sqlx::query_as("SELECT user_id, reason, created_at FROM bans WHERE server_id = ? ORDER BY created_at DESC")
+        sqlx::query_as("SELECT user_id, reason, created_at FROM bans WHERE server_id = $1 ORDER BY created_at DESC")
             .bind(&id)
             .fetch_all(&st.db)
             .await?;
@@ -911,7 +911,7 @@ async fn ban_member(
         .map(|r| r.trim().chars().take(200).collect::<String>())
         .filter(|r| !r.is_empty());
     sqlx::query(
-        "INSERT INTO bans (server_id, user_id, banned_by, reason, created_at) VALUES (?, ?, ?, ?, ?)
+        "INSERT INTO bans (server_id, user_id, banned_by, reason, created_at) VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT(server_id, user_id) DO UPDATE SET reason = excluded.reason",
     )
     .bind(&server_id)
@@ -931,7 +931,7 @@ async fn unban_member(
     Path((server_id, target)): Path<(String, String)>,
 ) -> ApiResult<Value> {
     member_perms(&st.db, &server_id, &user.id).await?.require(perms::BAN_MEMBERS)?;
-    let res = sqlx::query("DELETE FROM bans WHERE server_id = ? AND user_id = ?")
+    let res = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
         .bind(&server_id)
         .bind(&target)
         .execute(&st.db)

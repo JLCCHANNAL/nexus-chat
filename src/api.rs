@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use crate::{error::AppError, state::Audience};
 
@@ -33,17 +33,17 @@ pub struct PublicUser {
     pub created_at: i64,
 }
 
-pub async fn public_user(db: &SqlitePool, id: &str) -> Result<PublicUser, AppError> {
-    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users u WHERE u.id = ?"))
+pub async fn public_user(db: &PgPool, id: &str) -> Result<PublicUser, AppError> {
+    sqlx::query_as(&format!("SELECT {USER_COLS} FROM users u WHERE u.id = $1"))
         .bind(id)
         .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::not_found("ไม่พบผู้ใช้นี้"))
 }
 
-pub async fn is_member(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<bool, AppError> {
+pub async fn is_member(db: &PgPool, server_id: &str, user_id: &str) -> Result<bool, AppError> {
     let row: Option<(i64,)> =
-        sqlx::query_as("SELECT 1 FROM members WHERE server_id = ? AND user_id = ?")
+        sqlx::query_as("SELECT 1::BIGINT FROM members WHERE server_id = $1 AND user_id = $2")
             .bind(server_id)
             .bind(user_id)
             .fetch_optional(db)
@@ -52,9 +52,9 @@ pub async fn is_member(db: &SqlitePool, server_id: &str, user_id: &str) -> Resul
 }
 
 /// Relationship type `a` has towards `b`: friend | incoming | outgoing | blocked.
-pub async fn relationship(db: &SqlitePool, a: &str, b: &str) -> Result<Option<String>, AppError> {
+pub async fn relationship(db: &PgPool, a: &str, b: &str) -> Result<Option<String>, AppError> {
     let row: Option<(String,)> =
-        sqlx::query_as("SELECT type FROM relationships WHERE user_id = ? AND other_id = ?")
+        sqlx::query_as("SELECT type FROM relationships WHERE user_id = $1 AND other_id = $2")
             .bind(a)
             .bind(b)
             .fetch_optional(db)
@@ -63,10 +63,10 @@ pub async fn relationship(db: &SqlitePool, a: &str, b: &str) -> Result<Option<St
 }
 
 /// True if either user has blocked the other.
-pub async fn blocked_either(db: &SqlitePool, a: &str, b: &str) -> Result<bool, AppError> {
+pub async fn blocked_either(db: &PgPool, a: &str, b: &str) -> Result<bool, AppError> {
     let row: Option<(i64,)> = sqlx::query_as(
-        "SELECT 1 FROM relationships WHERE type = 'blocked'
-         AND ((user_id = ?1 AND other_id = ?2) OR (user_id = ?2 AND other_id = ?1))",
+        "SELECT 1::BIGINT FROM relationships WHERE type = 'blocked'
+         AND ((user_id = $1 AND other_id = $2) OR (user_id = $2 AND other_id = $1))",
     )
     .bind(a)
     .bind(b)
@@ -106,9 +106,9 @@ impl Scope {
 
 /// Looks up a channel and checks that `user_id` may use it
 /// (server member, or one of the two DM participants).
-pub async fn channel_access(db: &SqlitePool, channel_id: &str, user_id: &str) -> Result<Scope, AppError> {
+pub async fn channel_access(db: &PgPool, channel_id: &str, user_id: &str) -> Result<Scope, AppError> {
     let row: Option<(Option<String>, Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT server_id, dm_a, dm_b FROM channels WHERE id = ?")
+        sqlx::query_as("SELECT server_id, dm_a, dm_b FROM channels WHERE id = $1")
             .bind(channel_id)
             .fetch_optional(db)
             .await?;

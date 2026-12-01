@@ -9,7 +9,7 @@
 
 <p align="center">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-axum%20%2B%20tokio-orange?logo=rust">
-  <img alt="SQLite" src="https://img.shields.io/badge/DB-SQLite-003B57?logo=sqlite">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/DB-PostgreSQL-336791?logo=postgresql">
   <img alt="WebSocket" src="https://img.shields.io/badge/realtime-WebSocket-3fb6ff">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-7c5cff">
 </p>
@@ -62,22 +62,25 @@
 
 ## 🚀 เริ่มใช้งาน
 
-ต้องมี [Rust](https://rustup.rs) (stable) ส่วนบน Windows ต้องมี Visual Studio Build Tools (C++) ด้วย
+ต้องมี [Rust](https://rustup.rs) (stable) และฐานข้อมูล PostgreSQL ใช้ [Neon](https://neon.tech) แบบฟรีได้ ไม่ต้องใช้บัตร
+ส่วนบน Windows ต้องมี Visual Studio Build Tools (C++) ด้วย
 
 ```bash
 git clone https://github.com/JLCCHANNAL/nexus-chat.git
 cd nexus-chat
+cp .env.example .env      # ใส่ connection string ของ Postgres ใน DATABASE_URL
 cargo run --release
 ```
 
-แล้วเปิด <http://localhost:3000> ระบบจะสร้างฐานข้อมูล `nexus.db` และโฟลเดอร์ `uploads/` ให้เองตอนรันครั้งแรก
+แล้วเปิด <http://localhost:3000> ระบบจะสร้างตารางในฐานข้อมูลให้เองตอนรันครั้งแรก ไฟล์ที่อัปโหลดก็เก็บในฐานข้อมูลด้วย ตัวเซิร์ฟเวอร์จึงไม่ต้องเก็บไฟล์ไว้ในเครื่อง
 
 > **Windows:** ใช้ `.\run.ps1` ได้เลย สคริปต์นี้แยกไฟล์ build ออกไปไว้ที่ `%LOCALAPPDATA%\nexus-target` เพื่อเลี่ยงปัญหาไฟล์ถูกล็อก
 
 ### 🌐 นำขึ้นเว็บจริง (ฟรี)
 
 - **เปิดจากเครื่องตัวเองทันที:** `.\start-public.ps1` จะได้ลิงก์ `https://….trycloudflare.com` ผ่าน Cloudflare Tunnel โดยไม่ต้องสมัครอะไร
-- **ออนไลน์ 24 ชม. ฟรีตลอด:** ใช้ Docker + Caddy (HTTPS อัตโนมัติ) บน Oracle Cloud Always Free
+- **ออนไลน์ถาวรฟรี (ไม่ต้องใช้บัตร):** ใช้ [Render](https://render.com) คู่กับ [Neon](https://neon.tech) ผ่านไฟล์ [`render.yaml`](render.yaml) ที่เตรียมไว้แล้ว
+- **เซิร์ฟเวอร์ของตัวเอง:** ใช้ Docker + Caddy (HTTPS อัตโนมัติ) เช่น บน Oracle Cloud Always Free
 
 ดูขั้นตอนทั้งหมดใน **[DEPLOY.md](DEPLOY.md)**
 
@@ -96,10 +99,10 @@ cargo run --release
 
 ```
 Browser (HTML/CSS/JS ล้วน)
-   │  REST  /api/*          ──►  axum handlers  ──►  SQLite (sqlx)
+   │  REST  /api/*          ──►  axum handlers  ──►  PostgreSQL (sqlx)
    │  WebSocket  /ws        ◄──  broadcast bus (tokio) — ส่งเฉพาะคนที่ควรเห็น
    │  OAuth  /auth/*        ──►  Google / GitHub
-   └  Files  /files/{id}    ──►  uploads/
+   └  Files  /files/{id}    ──►  PostgreSQL (BYTEA)
 ```
 
 | ไฟล์ | หน้าที่ |

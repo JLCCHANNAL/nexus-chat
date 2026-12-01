@@ -2,7 +2,7 @@
 //! union of the server's default role (@everyone) and every role they hold.
 //! The owner and anyone with ADMINISTRATOR get everything.
 
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use crate::error::AppError;
 
@@ -48,8 +48,8 @@ impl MemberPerms {
 }
 
 /// Computes a member's permissions. Errors if they aren't a member.
-pub async fn member_perms(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<MemberPerms, AppError> {
-    let owner: Option<(String,)> = sqlx::query_as("SELECT owner_id FROM servers WHERE id = ?")
+pub async fn member_perms(db: &PgPool, server_id: &str, user_id: &str) -> Result<MemberPerms, AppError> {
+    let owner: Option<(String,)> = sqlx::query_as("SELECT owner_id FROM servers WHERE id = $1")
         .bind(server_id)
         .fetch_optional(db)
         .await?;
@@ -62,8 +62,8 @@ pub async fn member_perms(db: &SqlitePool, server_id: &str, user_id: &str) -> Re
     }
     let roles: Vec<(i64, i64, bool)> = sqlx::query_as(
         "SELECT r.permissions, r.position, r.is_default FROM roles r
-         WHERE r.server_id = ?1 AND (r.is_default = 1 OR r.id IN
-            (SELECT role_id FROM member_roles WHERE server_id = ?1 AND user_id = ?2))",
+         WHERE r.server_id = $1 AND (r.is_default = TRUE OR r.id IN
+            (SELECT role_id FROM member_roles WHERE server_id = $1 AND user_id = $2))",
     )
     .bind(server_id)
     .bind(user_id)
@@ -84,6 +84,6 @@ pub async fn member_perms(db: &SqlitePool, server_id: &str, user_id: &str) -> Re
 }
 
 /// Position of a member's highest role (owner = i64::MAX).
-pub async fn member_top(db: &SqlitePool, server_id: &str, user_id: &str) -> Result<i64, AppError> {
+pub async fn member_top(db: &PgPool, server_id: &str, user_id: &str) -> Result<i64, AppError> {
     Ok(member_perms(db, server_id, user_id).await?.top)
 }

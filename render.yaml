@@ -1,0 +1,23 @@
+# Render Blueprint — free web service built from the Dockerfile.
+# Data lives in an external Postgres (e.g. Neon free tier), so the service itself is stateless.
+services:
+  - type: web
+    name: jlc-nexus-cord
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/auth/providers
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL        # paste your Neon connection string
+        sync: false
+      - key: NEXUS_SECRET        # session signing key, generated once by Render
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false

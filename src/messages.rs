@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use crate::{
     api::{blocked_either, channel_access, like_escape, new_id, now_ms, Scope},
@@ -117,12 +117,13 @@ pub fn router() -> Router<AppState> {
 
 // ---------- helpers ----------
 
+/// "$1,$2,...,$n" for an IN (...) list.
 fn placeholders(n: usize) -> String {
-    vec!["?"; n].join(",")
+    (1..=n).map(|i| format!("${i}")).collect::<Vec<_>>().join(",")
 }
 
-async fn fetch_row(db: &SqlitePool, id: &str) -> Result<MessageRow, AppError> {
-    let sql = format!("{MSG_SELECT} WHERE m.id = ?");
+async fn fetch_row(db: &PgPool, id: &str) -> Result<MessageRow, AppError> {
+    let sql = format!("{MSG_SELECT} WHERE m.id = $1");
     sqlx::query_as::<_, MessageRow>(&sql)
         .bind(id)
         .fetch_optional(db)
@@ -131,7 +132,7 @@ async fn fetch_row(db: &SqlitePool, id: &str) -> Result<MessageRow, AppError> {
 }
 
 /// Loads a message and checks that `user_id` can see it.
-async fn message_ctx(db: &SqlitePool, id: &str, user_id: &str) -> Result<(MessageRow, Scope), AppError> {
+async fn message_ctx(db: &PgPool, id: &str, user_id: &str) -> Result<(MessageRow, Scope), AppError> {
     let row = fetch_row(db, id).await?;
     let scope = channel_access(db, &row.channel_id, user_id).await?;
     Ok((row, scope))
@@ -139,7 +140,7 @@ async fn message_ctx(db: &SqlitePool, id: &str, user_id: &str) -> Result<(Messag
 
 /// Attaches reactions, attachments and reply previews to raw message rows.
 async fn hydrate(
-    db: &SqlitePool,
+    db: &PgPool,
     scope: &Scope,
     rows: Vec<MessageRow>,
 ) -> Result<Vec<MessageOut>, AppError> {
@@ -226,7 +227,7 @@ async fn hydrate(
         .collect())
 }
 
-async fn hydrate_one(db: &SqlitePool, scope: &Scope, id: &str) -> Result<MessageOut, AppError> {
+async fn hydrate_one(db: &PgPool, scope: &Scope, id: &str) -> Result<MessageOut, AppError> {
     let row = fetch_row(db, id).await?;
     hydrate(db, scope, vec![row])
         .await?
@@ -252,7 +253,7 @@ async fn list_messages(
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
     let before = q.before.unwrap_or(i64::MAX);
     let sql = format!(
-        "{MSG_SELECT} WHERE m.channel_id = ? AND m.created_at < ? ORDER BY m.created_at DESC LIMIT ?"
+        "{MSG_SELECT} WHERE m.channel_id = $1 AND m.created_at < $2 ORDER BY m.created_at DESC LIMIT $3"
     );
     let mut rows: Vec<MessageRow> = sqlx::query_as(&sql)
         .bind(&channel_id)
@@ -319,7 +320,7 @@ async fn send_message(
     let mut tx = st.db.begin().await?;
     sqlx::query(
         "INSERT INTO messages (id, channel_id, author_id, content, created_at, reply_to)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(&id)
     .bind(&channel_id)
@@ -331,8 +332,8 @@ async fn send_message(
     .await?;
     for att in &b.attachment_ids {
         let res = sqlx::query(
-            "UPDATE attachments SET message_id = ?
-             WHERE id = ? AND uploader_id = ? AND message_id IS NULL",
+            "UPDATE attachments SET message_id = $1
+             WHERE id = $2 AND uploader_id = $3 AND message_id IS NULL",
         )
         .bind(&id)
         .bind(att)
@@ -343,7 +344,7 @@ async fn send_message(
             return Err(AppError::bad_request("ไฟล์แนบไม่ถูกต้อง ลองอัปโหลดใหม่"));
         }
     }
-    sqlx::query("UPDATE channels SET last_message_at = ? WHERE id = ?")
+    sqlx::query("UPDATE channels SET last_message_at = $1 WHERE id = $2")
         .bind(now)
         .bind(&channel_id)
         .execute(&mut *tx)
@@ -377,7 +378,7 @@ async fn edit_message(
         return Err(AppError::bad_request("ข้อความยาวเกิน 2000 ตัว"));
     }
     if content.is_empty() {
-        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments WHERE message_id = ?")
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM attachments WHERE message_id = $1")
             .bind(&id)
             .fetch_one(&st.db)
             .await?;
@@ -385,7 +386,7 @@ async fn edit_message(
             return Err(AppError::bad_request("ข้อความว่างไม่ได้ ถ้าจะลบให้ใช้ปุ่มลบ"));
         }
     }
-    sqlx::query("UPDATE messages SET content = ?, edited_at = ? WHERE id = ?")
+    sqlx::query("UPDATE messages SET content = $1, edited_at = $2 WHERE id = $3")
         .bind(content)
         .bind(now_ms())
         .bind(&id)
@@ -412,15 +413,13 @@ async fn delete_message(
             return Err(AppError::forbidden("ลบได้เฉพาะข้อความของตัวเอง"));
         }
     }
-    let files: Vec<(String,)> = sqlx::query_as("SELECT id FROM attachments WHERE message_id = ?")
+    let files: Vec<(String,)> = sqlx::query_as("SELECT id FROM attachments WHERE message_id = $1")
         .bind(&id)
         .fetch_all(&st.db)
         .await?;
     // reactions and attachment rows go with it (ON DELETE CASCADE)
-    sqlx::query("DELETE FROM messages WHERE id = ?").bind(&id).execute(&st.db).await?;
-    for (fid,) in files {
-        let _ = tokio::fs::remove_file(st.upload_dir.join(fid)).await;
-    }
+    sqlx::query("DELETE FROM messages WHERE id = $1").bind(&id).execute(&st.db).await?;
+    drop(files); // file bytes live in the attachments rows, removed by ON DELETE CASCADE
     st.emit(
         "MESSAGE_DELETE",
         scope.audience(),
@@ -451,7 +450,7 @@ async fn add_reaction(
         }
     }
     let (distinct, has_this): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(DISTINCT emoji), COALESCE(SUM(emoji = ?), 0) FROM reactions WHERE message_id = ?",
+        "SELECT COUNT(DISTINCT emoji)::BIGINT, COALESCE(SUM(CASE WHEN emoji = $1 THEN 1 ELSE 0 END), 0)::BIGINT FROM reactions WHERE message_id = $2",
     )
     .bind(&emoji)
     .bind(&id)
@@ -461,7 +460,7 @@ async fn add_reaction(
         return Err(AppError::bad_request("ข้อความนี้มีรีแอคชันครบ 20 แบบแล้ว"));
     }
     let res = sqlx::query(
-        "INSERT OR IGNORE INTO reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO reactions (message_id, user_id, emoji, created_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
     )
     .bind(&id)
     .bind(&user.id)
@@ -485,7 +484,7 @@ async fn remove_reaction(
     Path((id, emoji)): Path<(String, String)>,
 ) -> ApiResult<Value> {
     let (row, scope) = message_ctx(&st.db, &id, &user.id).await?;
-    let res = sqlx::query("DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?")
+    let res = sqlx::query("DELETE FROM reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3")
         .bind(&id)
         .bind(&user.id)
         .bind(&emoji)
@@ -509,14 +508,14 @@ async fn set_pin(st: &AppState, user: &AuthUser, id: &str, pin: bool) -> Result<
         member_perms(&st.db, server_id, &user.id).await?.require(perms::MANAGE_MESSAGES)?;
     }
     if pin {
-        sqlx::query("UPDATE messages SET pinned_at = ?, pinned_by = ? WHERE id = ?")
+        sqlx::query("UPDATE messages SET pinned_at = $1, pinned_by = $2 WHERE id = $3")
             .bind(now_ms())
             .bind(&user.id)
             .bind(id)
             .execute(&st.db)
             .await?;
     } else {
-        sqlx::query("UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = ?")
+        sqlx::query("UPDATE messages SET pinned_at = NULL, pinned_by = NULL WHERE id = $1")
             .bind(id)
             .execute(&st.db)
             .await?;
@@ -536,7 +535,7 @@ async fn unpin_message(State(st): State<AppState>, user: AuthUser, Path(id): Pat
 
 async fn list_pins(State(st): State<AppState>, user: AuthUser, Path(channel_id): Path<String>) -> ApiResult<Vec<MessageOut>> {
     let scope = channel_access(&st.db, &channel_id, &user.id).await?;
-    let sql = format!("{MSG_SELECT} WHERE m.channel_id = ? AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC LIMIT 50");
+    let sql = format!("{MSG_SELECT} WHERE m.channel_id = $1 AND m.pinned_at IS NOT NULL ORDER BY m.pinned_at DESC LIMIT 50");
     let rows: Vec<MessageRow> = sqlx::query_as(&sql).bind(&channel_id).fetch_all(&st.db).await?;
     Ok(Json(hydrate(&st.db, &scope, rows).await?))
 }
@@ -560,15 +559,15 @@ async fn search(State(st): State<AppState>, user: AuthUser, Query(q): Query<Sear
     let (scope, sql, bind_id) = match (q.server_id, q.channel_id) {
         (_, Some(channel_id)) => (
             channel_access(&st.db, &channel_id, &user.id).await?,
-            format!("{MSG_SELECT} WHERE m.channel_id = ? AND m.content LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC LIMIT 25"),
+            format!("{MSG_SELECT} WHERE m.channel_id = $1 AND m.content ILIKE $2 ESCAPE '\\' ORDER BY m.created_at DESC LIMIT 25"),
             channel_id,
         ),
         (Some(server_id), None) => {
             member_perms(&st.db, &server_id, &user.id).await?;
             (
                 Scope::Server(server_id.clone()),
-                format!("{MSG_SELECT} WHERE m.channel_id IN (SELECT id FROM channels WHERE server_id = ?)
-                         AND m.content LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC LIMIT 25"),
+                format!("{MSG_SELECT} WHERE m.channel_id IN (SELECT id FROM channels WHERE server_id = $1)
+                         AND m.content ILIKE $2 ESCAPE '\\' ORDER BY m.created_at DESC LIMIT 25"),
                 server_id,
             )
         }
@@ -620,13 +619,9 @@ async fn upload(
             return Err(AppError::bad_request("ไฟล์ใหญ่เกิน 10 MB"));
         }
         let id = new_id();
-        tokio::fs::write(st.upload_dir.join(&id), &data).await.map_err(|e| {
-            tracing::error!("upload write failed: {e}");
-            AppError::internal("บันทึกไฟล์ไม่สำเร็จ")
-        })?;
         sqlx::query(
-            "INSERT INTO attachments (id, message_id, uploader_id, filename, content_type, size, created_at)
-             VALUES (?, NULL, ?, ?, ?, ?, ?)",
+            "INSERT INTO attachments (id, message_id, uploader_id, filename, content_type, size, created_at, data)
+             VALUES ($1, NULL, $2, $3, $4, $5, $6, $7)",
         )
         .bind(&id)
         .bind(&user.id)
@@ -634,6 +629,7 @@ async fn upload(
         .bind(&content_type)
         .bind(data.len() as i64)
         .bind(now_ms())
+        .bind(data.as_ref())
         .execute(&st.db)
         .await?;
         return Ok(Json(Attachment::new(id, filename, content_type, data.len() as i64)));
@@ -659,15 +655,12 @@ pub async fn serve_file(State(st): State<AppState>, Path(id): Path<String>) -> R
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(AppError::not_found("ไม่พบไฟล์"));
     }
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT filename, content_type FROM attachments WHERE id = ?")
+    let row: Option<(String, String, Vec<u8>)> =
+        sqlx::query_as("SELECT filename, content_type, data FROM attachments WHERE id = $1")
             .bind(&id)
             .fetch_optional(&st.db)
             .await?;
-    let (filename, content_type) = row.ok_or_else(|| AppError::not_found("ไม่พบไฟล์"))?;
-    let bytes = tokio::fs::read(st.upload_dir.join(&id))
-        .await
-        .map_err(|_| AppError::not_found("ไม่พบไฟล์"))?;
+    let (filename, content_type, bytes) = row.ok_or_else(|| AppError::not_found("ไม่พบไฟล์"))?;
 
     let inline = is_inline_image(&content_type);
     let ctype = if inline { content_type } else { "application/octet-stream".to_string() };

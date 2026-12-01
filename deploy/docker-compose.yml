@@ -1,9 +1,19 @@
-# JLC Nexus Cord on a Linux server (e.g. Oracle Cloud Always Free).
-# Caddy gets a free HTTPS certificate automatically for $DOMAIN.
-#   cp .env.example .env   (set DOMAIN and PUBLIC_URL=https://DOMAIN)
+# JLC Nexus Cord on your own Linux server (e.g. Oracle Cloud Always Free).
+# Includes Postgres, and Caddy which gets a free HTTPS certificate for $DOMAIN.
+#   cp .env.example .env   (set DOMAIN; DATABASE_URL is set below for the bundled Postgres)
 #   cd deploy
 #   docker compose up -d --build
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus
+      POSTGRES_DB: nexus
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
   nexus:
     build: ..
     restart: unless-stopped
@@ -11,8 +21,11 @@ services:
     environment:
       HOST: 0.0.0.0
       DATA_DIR: /data
+      DATABASE_URL: postgres://nexus:nexus@db:5432/nexus
     volumes:
       - nexus-data:/data
+    depends_on:
+      - db
     expose:
       - "3000"
 
@@ -30,5 +43,6 @@ services:
       - nexus
 
 volumes:
+  db-data:
   nexus-data:
   caddy-data:

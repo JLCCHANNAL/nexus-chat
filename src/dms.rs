@@ -25,8 +25,8 @@ pub fn router() -> Router<AppState> {
 /// DMs that have at least one message, most recent first.
 async fn list_dms(State(st): State<AppState>, user: AuthUser) -> ApiResult<Vec<Dm>> {
     let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
-        "SELECT c.id, CASE WHEN c.dm_a = ?1 THEN c.dm_b ELSE c.dm_a END, c.last_message_at FROM channels c
-         WHERE (c.dm_a = ?1 OR c.dm_b = ?1) AND c.last_message_at IS NOT NULL
+        "SELECT c.id, CASE WHEN c.dm_a = $1 THEN c.dm_b ELSE c.dm_a END, c.last_message_at FROM channels c
+         WHERE (c.dm_a = $1 OR c.dm_b = $1) AND c.last_message_at IS NOT NULL
          ORDER BY c.last_message_at DESC",
     )
     .bind(&user.id)
@@ -51,9 +51,9 @@ struct OpenDm {
 /// Allowed for friends, or people who share a server — and never if either blocked the other.
 async fn open_dm(State(st): State<AppState>, user: AuthUser, Json(b): Json<OpenDm>) -> ApiResult<Dm> {
     let target: Option<(String,)> = match (&b.user_id, &b.username) {
-        (Some(id), _) => sqlx::query_as("SELECT id FROM users WHERE id = ?").bind(id).fetch_optional(&st.db).await?,
+        (Some(id), _) => sqlx::query_as("SELECT id FROM users WHERE id = $1").bind(id).fetch_optional(&st.db).await?,
         (None, Some(name)) => {
-            sqlx::query_as("SELECT id FROM users WHERE username = ?")
+            sqlx::query_as("SELECT id FROM users WHERE lower(username) = lower($1)")
                 .bind(name.trim().trim_start_matches('@'))
                 .fetch_optional(&st.db)
                 .await?
@@ -70,8 +70,8 @@ async fn open_dm(State(st): State<AppState>, user: AuthUser, Json(b): Json<OpenD
     let friends = relationship(&st.db, &user.id, &target_id).await?.as_deref() == Some("friend");
     if !friends {
         let shared: Option<(i64,)> = sqlx::query_as(
-            "SELECT 1 FROM members a JOIN members b ON a.server_id = b.server_id
-             WHERE a.user_id = ? AND b.user_id = ? LIMIT 1",
+            "SELECT 1::BIGINT FROM members a JOIN members b ON a.server_id = b.server_id
+             WHERE a.user_id = $1 AND b.user_id = $2 LIMIT 1",
         )
         .bind(&user.id)
         .bind(&target_id)
@@ -84,8 +84,8 @@ async fn open_dm(State(st): State<AppState>, user: AuthUser, Json(b): Json<OpenD
 
     let (a, b_) = if user.id < target_id { (&user.id, &target_id) } else { (&target_id, &user.id) };
     sqlx::query(
-        "INSERT OR IGNORE INTO channels (id, server_id, name, created_at, dm_a, dm_b)
-         VALUES (?, NULL, '', ?, ?, ?)",
+        "INSERT INTO channels (id, server_id, name, created_at, dm_a, dm_b)
+         VALUES ($1, NULL, '', $2, $3, $4) ON CONFLICT DO NOTHING",
     )
     .bind(new_id())
     .bind(now_ms())
@@ -94,7 +94,7 @@ async fn open_dm(State(st): State<AppState>, user: AuthUser, Json(b): Json<OpenD
     .execute(&st.db)
     .await?;
     let (id, last_message_at): (String, Option<i64>) =
-        sqlx::query_as("SELECT id, last_message_at FROM channels WHERE dm_a = ? AND dm_b = ?")
+        sqlx::query_as("SELECT id, last_message_at FROM channels WHERE dm_a = $1 AND dm_b = $2")
             .bind(a)
             .bind(b_)
             .fetch_one(&st.db)

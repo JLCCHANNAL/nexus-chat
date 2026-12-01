@@ -4,7 +4,7 @@ use std::{
 };
 
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 use tokio::sync::broadcast;
 
 /// Who receives an event.
@@ -62,11 +62,9 @@ pub struct Config {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: SqlitePool,
+    pub db: PgPool,
     pub events: broadcast::Sender<Event>,
     pub jwt_secret: Arc<Vec<u8>>,
-    /// Folder where uploaded files are stored, one file per attachment id.
-    pub upload_dir: Arc<std::path::PathBuf>,
     /// user id -> presence, for users with at least one open gateway connection
     pub presence: Arc<Mutex<HashMap<String, Presence>>>,
     pub config: Arc<Config>,

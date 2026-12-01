@@ -1,5 +1,21 @@
 # การนำ JLC Nexus Cord ขึ้นเว็บจริงแบบฟรี
 
+## ⭐ วิธีที่แนะนำ: Render + Neon (ฟรี ไม่ต้องใช้บัตร)
+
+1. **ฐานข้อมูล:** สมัคร <https://neon.tech> (ใช้บัญชี GitHub ได้) แล้วสร้างโปรเจกต์ใน region **AWS Asia Pacific (Singapore)**
+   กด **Connect** ปิด *Connection pooling* แล้วคัดลอก connection string
+2. **เว็บ:** สมัคร <https://render.com> (ใช้บัญชี GitHub ได้) แล้วกด **New → Blueprint** เลือก repo นี้
+   Render จะอ่านไฟล์ [`render.yaml`](render.yaml) ให้เอง จากนั้นวาง connection string ในช่อง `DATABASE_URL` แล้วกด Deploy
+3. รอ build ประมาณ 10 นาที จะได้ลิงก์ถาวร เช่น `https://jlc-nexus-cord.onrender.com`
+
+ข้อจำกัดของแพ็กเกจฟรี:
+- เว็บจะหลับถ้าไม่มีคนใช้ 15 นาที คนแรกที่เข้ามาหลังจากนั้นต้องรอประมาณ 1 นาที
+- ฐานข้อมูล Neon ฟรีมีพื้นที่ประมาณ 0.5–1 GB ซึ่งรวมไฟล์ที่อัปโหลดด้วย
+
+---
+
+## วิธีอื่น
+
 มี 2 วิธี เลือกตามการใช้งาน
 
 | | วิธี A: เปิดจากเครื่องตัวเอง | วิธี B: Oracle Cloud Always Free |

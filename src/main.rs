@@ -19,7 +19,7 @@ use axum::{
     routing::get,
     Router,
 };
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::sync::broadcast;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
 
@@ -46,6 +46,13 @@ fn load_secret() -> anyhow::Result<Vec<u8>> {
     Ok(secret.into_bytes())
 }
 
+/// Drops connection-string options sqlx doesn't understand (Neon adds `channel_binding`).
+fn strip_unsupported_params(url: &str) -> String {
+    let Some((base, query)) = url.split_once('?') else { return url.to_string() };
+    let kept: Vec<&str> = query.split('&').filter(|kv| !kv.starts_with("channel_binding=")).collect();
+    if kept.is_empty() { base.to_string() } else { format!("{base}?{}", kept.join("&")) }
+}
+
 fn provider(prefix: &str) -> Option<OAuthProvider> {
     let client_id = std::env::var(format!("{prefix}_CLIENT_ID")).ok().filter(|s| !s.is_empty())?;
     let client_secret = std::env::var(format!("{prefix}_CLIENT_SECRET")).ok().filter(|s| !s.is_empty())?;
@@ -66,17 +73,16 @@ async fn main() -> anyhow::Result<()> {
     if let Ok(dir) = std::env::var("DATA_DIR") {
         std::fs::create_dir_all(dir)?;
     }
+    // Postgres connection string, e.g. from Neon (free): postgresql://user:pass@host/db?sslmode=require
     let db_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| format!("sqlite://{}", data_path("nexus.db").display()));
-    let options = SqliteConnectOptions::from_str(&db_url)?
-        .create_if_missing(true)
-        .foreign_keys(true)
-        .journal_mode(SqliteJournalMode::Wal);
-    let db = SqlitePoolOptions::new().max_connections(8).connect_with(options).await?;
+        .map_err(|_| anyhow::anyhow!("DATABASE_URL is not set. Put your Postgres connection string in .env (see .env.example)"))?;
+    let options = PgConnectOptions::from_str(&strip_unsupported_params(&db_url))?;
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .acquire_timeout(std::time::Duration::from_secs(30)) // free databases may need a moment to wake up
+        .connect_with(options)
+        .await?;
     db::migrate(&db).await?;
-
-    let upload_dir = std::env::var("UPLOAD_DIR").map(PathBuf::from).unwrap_or_else(|_| data_path("uploads"));
-    std::fs::create_dir_all(&upload_dir)?;
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);
     let config = Config {
@@ -98,7 +104,6 @@ async fn main() -> anyhow::Result<()> {
         db,
         events,
         jwt_secret: Arc::new(load_secret()?),
-        upload_dir: Arc::new(upload_dir),
         presence: Arc::new(std::sync::Mutex::new(HashMap::new())),
         config: Arc::new(config),
         http: reqwest::Client::builder().user_agent("nexus-chat").build()?,

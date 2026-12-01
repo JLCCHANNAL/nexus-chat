@@ -239,7 +239,7 @@ async fn sign_in_with(
     link_user: Option<String>,
 ) -> Result<String, AppError> {
     let existing: Option<(String,)> =
-        sqlx::query_as("SELECT user_id FROM identities WHERE provider = ? AND provider_user_id = ?")
+        sqlx::query_as("SELECT user_id FROM identities WHERE provider = $1 AND provider_user_id = $2")
             .bind(provider)
             .bind(&p.id)
             .fetch_optional(&st.db)
@@ -254,9 +254,9 @@ async fn sign_in_with(
         }
         insert_identity(st, provider, &p, &link_to).await?;
         // A guest that links a provider becomes a normal account.
-        sqlx::query("UPDATE users SET is_guest = 0 WHERE id = ?").bind(&link_to).execute(&st.db).await?;
+        sqlx::query("UPDATE users SET is_guest = FALSE WHERE id = $1").bind(&link_to).execute(&st.db).await?;
         if let Some(email) = &p.email {
-            let _ = sqlx::query("UPDATE users SET email = ? WHERE id = ? AND email IS NULL")
+            let _ = sqlx::query("UPDATE users SET email = $1 WHERE id = $2 AND email IS NULL")
                 .bind(email)
                 .bind(&link_to)
                 .execute(&st.db)
@@ -276,7 +276,7 @@ async fn sign_in_with(
     // email sign-ups here aren't verified, so that could hand over someone's account.
     let username = unique_username(&st.db, &p.username_hint).await?;
     let email_free = match &p.email {
-        Some(e) => sqlx::query_as::<_, (i64,)>("SELECT 1 FROM users WHERE email = ?")
+        Some(e) => sqlx::query_as::<_, (i64,)>("SELECT 1::BIGINT FROM users WHERE email = $1")
             .bind(e)
             .fetch_optional(&st.db)
             .await?
@@ -300,7 +300,7 @@ async fn sign_in_with(
 
 async fn insert_identity(st: &AppState, provider: &str, p: &ProviderProfile, user_id: &str) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO identities (provider, provider_user_id, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO identities (provider, provider_user_id, user_id, email, created_at) VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(provider)
     .bind(&p.id)

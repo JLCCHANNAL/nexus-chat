@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 
 use crate::{
     api::{new_id, now_ms, public_user, relationship, PublicUser, USER_COLS},
@@ -46,16 +46,16 @@ pub struct Me {
     pub providers: Vec<String>,
 }
 
-pub async fn load_me(db: &SqlitePool, id: &str) -> Result<Me, AppError> {
+pub async fn load_me(db: &PgPool, id: &str) -> Result<Me, AppError> {
     let mut me: Me = sqlx::query_as(&format!(
         "SELECT {USER_COLS}, u.email, u.status, (u.password_hash <> '') AS has_password
-         FROM users u WHERE u.id = ?"
+         FROM users u WHERE u.id = $1"
     ))
     .bind(id)
     .fetch_optional(db)
     .await?
     .ok_or_else(|| AppError::unauthorized("ไม่พบบัญชีนี้ กรุณาเข้าสู่ระบบใหม่"))?;
-    me.providers = sqlx::query_as::<_, (String,)>("SELECT provider FROM identities WHERE user_id = ?")
+    me.providers = sqlx::query_as::<_, (String,)>("SELECT provider FROM identities WHERE user_id = $1")
         .bind(id)
         .fetch_all(db)
         .await?
@@ -98,16 +98,16 @@ fn validate_password(pw: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn username_taken(db: &SqlitePool, name: &str) -> Result<bool, AppError> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE username = ?")
+async fn username_taken(db: &PgPool, name: &str) -> Result<bool, AppError> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1::BIGINT FROM users WHERE lower(username) = lower($1)")
         .bind(name)
         .fetch_optional(db)
         .await?;
     Ok(row.is_some())
 }
 
-async fn email_taken(db: &SqlitePool, email: &str) -> Result<bool, AppError> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE email = ?")
+async fn email_taken(db: &PgPool, email: &str) -> Result<bool, AppError> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1::BIGINT FROM users WHERE email = $1")
         .bind(email)
         .fetch_optional(db)
         .await?;
@@ -115,7 +115,7 @@ async fn email_taken(db: &SqlitePool, email: &str) -> Result<bool, AppError> {
 }
 
 /// Turns any text into a free, valid username: keeps letters/digits/_/., then adds a number if taken.
-pub async fn unique_username(db: &SqlitePool, hint: &str) -> Result<String, AppError> {
+pub async fn unique_username(db: &PgPool, hint: &str) -> Result<String, AppError> {
     let mut base: String = hint
         .chars()
         .map(|c| if c.is_alphanumeric() || c == '_' || c == '.' { c } else { '_' })
@@ -146,11 +146,11 @@ pub struct NewUser<'a> {
     pub is_guest: bool,
 }
 
-pub async fn create_user(db: &SqlitePool, u: NewUser<'_>) -> Result<String, AppError> {
+pub async fn create_user(db: &PgPool, u: NewUser<'_>) -> Result<String, AppError> {
     let id = new_id();
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, created_at, email, display_name, is_guest)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&id)
     .bind(u.username)
@@ -230,7 +230,7 @@ async fn login(State(st): State<AppState>, Json(b): Json<LoginBody>) -> ApiResul
     let login = b.login.trim().to_lowercase();
     let column = if login.contains('@') { "email" } else { "username" };
     let row: Option<(String, String)> =
-        sqlx::query_as(&format!("SELECT id, password_hash FROM users WHERE {column} = ?"))
+        sqlx::query_as(&format!("SELECT id, password_hash FROM users WHERE lower({column}) = lower($1)"))
             .bind(login)
             .fetch_optional(&st.db)
             .await?;
@@ -289,7 +289,7 @@ async fn claim_guest(State(st): State<AppState>, user: AuthUser, Json(b): Json<C
         }
     }
     let hash = auth::hash_password(&b.password)?;
-    sqlx::query("UPDATE users SET username = ?, email = COALESCE(?, email), password_hash = ?, is_guest = 0 WHERE id = ?")
+    sqlx::query("UPDATE users SET username = $1, email = COALESCE($2, email), password_hash = $3, is_guest = FALSE WHERE id = $4")
         .bind(&username)
         .bind(email)
         .bind(&hash)
@@ -338,7 +338,7 @@ async fn update_me(State(st): State<AppState>, user: AuthUser, Json(b): Json<Pro
         Some("") => Some(None),
         Some(id) => {
             let row: Option<(String,)> =
-                sqlx::query_as("SELECT content_type FROM attachments WHERE id = ? AND uploader_id = ?")
+                sqlx::query_as("SELECT content_type FROM attachments WHERE id = $1 AND uploader_id = $2")
                     .bind(id)
                     .bind(&user.id)
                     .fetch_optional(&st.db)
@@ -354,19 +354,19 @@ async fn update_me(State(st): State<AppState>, user: AuthUser, Json(b): Json<Pro
 
     let mut tx = st.db.begin().await?;
     if let Some(v) = display_name {
-        sqlx::query("UPDATE users SET display_name = ? WHERE id = ?").bind(v).bind(&user.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET display_name = $1 WHERE id = $2").bind(v).bind(&user.id).execute(&mut *tx).await?;
     }
     if let Some(v) = bio {
-        sqlx::query("UPDATE users SET bio = ? WHERE id = ?").bind(v).bind(&user.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET bio = $1 WHERE id = $2").bind(v).bind(&user.id).execute(&mut *tx).await?;
     }
     if let Some(v) = custom_status {
-        sqlx::query("UPDATE users SET custom_status = ? WHERE id = ?").bind(v).bind(&user.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET custom_status = $1 WHERE id = $2").bind(v).bind(&user.id).execute(&mut *tx).await?;
     }
     if let Some(v) = avatar {
-        sqlx::query("UPDATE users SET avatar_id = ? WHERE id = ?").bind(v).bind(&user.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET avatar_id = $1 WHERE id = $2").bind(v).bind(&user.id).execute(&mut *tx).await?;
     }
     if let Some(s) = &b.status {
-        sqlx::query("UPDATE users SET status = ? WHERE id = ?").bind(s).bind(&user.id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET status = $1 WHERE id = $2").bind(s).bind(&user.id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
 
@@ -394,8 +394,8 @@ async fn get_user(State(st): State<AppState>, user: AuthUser, Path(id): Path<Str
     let rel = relationship(&st.db, &user.id, &id).await?;
     let mutual: Vec<(String, String)> = sqlx::query_as(
         "SELECT s.id, s.name FROM servers s
-         JOIN members a ON a.server_id = s.id AND a.user_id = ?
-         JOIN members b ON b.server_id = s.id AND b.user_id = ?",
+         JOIN members a ON a.server_id = s.id AND a.user_id = $1
+         JOIN members b ON b.server_id = s.id AND b.user_id = $2",
     )
     .bind(&user.id)
     .bind(&id)
@@ -421,7 +421,7 @@ struct RelationshipOut {
 
 async fn list_relationships(State(st): State<AppState>, user: AuthUser) -> ApiResult<Vec<RelationshipOut>> {
     let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT other_id, type FROM relationships WHERE user_id = ? ORDER BY created_at DESC")
+        sqlx::query_as("SELECT other_id, type FROM relationships WHERE user_id = $1 ORDER BY created_at DESC")
             .bind(&user.id)
             .fetch_all(&st.db)
             .await?;
@@ -434,9 +434,9 @@ async fn list_relationships(State(st): State<AppState>, user: AuthUser) -> ApiRe
     Ok(Json(out))
 }
 
-async fn set_rel(db: &SqlitePool, a: &str, b: &str, kind: &str) -> Result<(), AppError> {
+async fn set_rel(db: &PgPool, a: &str, b: &str, kind: &str) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO relationships (user_id, other_id, type, created_at) VALUES (?, ?, ?, ?)
+        "INSERT INTO relationships (user_id, other_id, type, created_at) VALUES ($1, $2, $3, $4)
          ON CONFLICT(user_id, other_id) DO UPDATE SET type = excluded.type, created_at = excluded.created_at",
     )
     .bind(a)
@@ -448,8 +448,8 @@ async fn set_rel(db: &SqlitePool, a: &str, b: &str, kind: &str) -> Result<(), Ap
     Ok(())
 }
 
-async fn del_rel(db: &SqlitePool, a: &str, b: &str) -> Result<bool, AppError> {
-    let res = sqlx::query("DELETE FROM relationships WHERE user_id = ? AND other_id = ?")
+async fn del_rel(db: &PgPool, a: &str, b: &str) -> Result<bool, AppError> {
+    let res = sqlx::query("DELETE FROM relationships WHERE user_id = $1 AND other_id = $2")
         .bind(a)
         .bind(b)
         .execute(db)
@@ -509,7 +509,7 @@ struct FriendByName {
 
 async fn add_friend_by_name(State(st): State<AppState>, user: AuthUser, Json(b): Json<FriendByName>) -> ApiResult<Value> {
     let name = b.username.trim().trim_start_matches('@');
-    let row: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?")
+    let row: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE lower(username) = lower($1)")
         .bind(name)
         .fetch_optional(&st.db)
         .await?;
