@@ -15,6 +15,10 @@
 </p>
 
 <p align="center">
+  <a href="https://jlc-nexus-cord.onrender.com"><b>🌐 ลองใช้งานจริง: jlc-nexus-cord.onrender.com</b></a>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/chat.jpg" alt="หน้าแชทของ JLC Nexus Cord" width="820">
 </p>
 
