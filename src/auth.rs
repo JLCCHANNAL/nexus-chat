@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{error::AppError, state::AppState};
 
-const TOKEN_DAYS: u64 = 30;
+/// Sessions last 7 days from the last activity: the client refreshes its token while in use.
+const TOKEN_DAYS: u64 = 7;
 
 #[derive(Serialize, Deserialize)]
 struct Claims {

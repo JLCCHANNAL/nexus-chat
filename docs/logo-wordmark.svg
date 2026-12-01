@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 128" role="img" aria-label="Nexus">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 128" role="img" aria-label="JLC Nexus Cord">
   <defs>
     <linearGradient id="nw-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#3fb6ff"/>
@@ -19,6 +19,6 @@
     <circle cx="38" cy="92" r="4.5"/><circle cx="38" cy="36" r="4.5"/>
     <circle cx="90" cy="92" r="4.5"/><circle cx="90" cy="36" r="4.5"/>
   </g>
-  <text x="156" y="88" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="76" font-weight="800"
-        letter-spacing="-1" fill="url(#nw-text)">Nexus</text>
+  <text x="152" y="88" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="68" font-weight="800"
+        letter-spacing="-1"><tspan fill="#8d95a3">JLC </tspan><tspan fill="url(#nw-text)">Nexus Cord</tspan></text>
 </svg>

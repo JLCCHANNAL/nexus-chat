@@ -2,7 +2,7 @@
 name = "nexus"
 version = "0.2.0"
 edition = "2021"
-description = "Nexus - a self-hosted realtime community chat server written in Rust"
+description = "JLC Nexus Cord - a self-hosted realtime community chat server written in Rust"
 license = "MIT"
 
 [dependencies]
@@ -19,5 +19,5 @@ futures-util = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 dotenvy = "0.15"

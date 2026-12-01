@@ -229,7 +229,7 @@ async fn sign_in_with(
     if let Some(link_to) = link_user {
         if let Some((owner,)) = &existing {
             if *owner != link_to {
-                return Err(AppError::bad_request("บัญชีนี้ผูกกับผู้ใช้อื่นใน Nexus แล้ว"));
+                return Err(AppError::bad_request("บัญชีนี้ผูกกับผู้ใช้อื่นใน JLC Nexus Cord แล้ว"));
             }
             return Ok(link_to);
         }

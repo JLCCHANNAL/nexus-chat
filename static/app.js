@@ -1,4 +1,4 @@
-// Nexus web client — plain JS, talks to the Rust server via REST + WebSocket.
+// JLC Nexus Cord web client — plain JS, talks to the Rust server via REST + WebSocket.
 "use strict";
 
 const $ = (s) => document.querySelector(s);
@@ -319,6 +319,7 @@ async function start() {
     return;
   }
   S.myStatus = S.me.status;
+  refreshSession();
   $("#auth").classList.add("hidden");
   $("#app").classList.remove("hidden");
   renderMe();
@@ -329,6 +330,24 @@ async function start() {
   if (pick) await selectServer(pick.id);
   else await openHome();
 }
+
+// ---------- staying signed in ----------
+// The token is valid for 7 days. Each visit (and every few hours while the page is open)
+// swaps it for a fresh one, so you're only signed out after 7 days of not using the site.
+let lastRefresh = 0;
+async function refreshSession() {
+  if (!S.token) return;
+  lastRefresh = Date.now();
+  try {
+    const data = await api("/auth/refresh", { method: "POST" });
+    S.token = data.token;
+    localStorage.setItem("haven_token", S.token);
+  } catch { /* offline: try again later */ }
+}
+setInterval(() => S.me && refreshSession(), 6 * 3600 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && S.me && Date.now() - lastRefresh > 3600 * 1000) refreshSession();
+});
 
 function renderMe() {
   $("#me-status-btn").replaceChildren(avatar(S.me, { status: S.myStatus === "invisible" ? "invisible" : S.myStatus, size: 34 }));
@@ -786,7 +805,7 @@ function updateTitle() {
   let n = 0;
   for (const v of S.mentionChannels.values()) n += v;
   for (const v of S.dmUnread.values()) n += v;
-  document.title = n ? `(${n}) Nexus` : "Nexus";
+  document.title = n ? `(${n}) JLC Nexus Cord` : "JLC Nexus Cord";
 }
 
 // =====================================================================
@@ -802,7 +821,7 @@ function renderMessages({ keepBottom } = {}) {
     if (S.view === "server" && S.server) {
       e.append(el("h2", null, "ยังไม่มีห้องแชท"), el("p", "muted", can(P.MANAGE_CHANNELS) ? "กดชื่อเซิร์ฟเวอร์ด้านซ้ายบนเพื่อสร้างห้องแรก" : "รอผู้ดูแลสร้างห้องนะ"));
     } else {
-      e.append(el("h2", null, "ยินดีต้อนรับสู่ Nexus"), el("p", "muted", "สร้างเซิร์ฟเวอร์ด้วยปุ่ม + หรือเข้าร่วมด้วยปุ่ม ↪ ทางซ้าย"));
+      e.append(el("h2", null, "ยินดีต้อนรับสู่ JLC Nexus Cord"), el("p", "muted", "สร้างเซิร์ฟเวอร์ด้วยปุ่ม + หรือเข้าร่วมด้วยปุ่ม ↪ ทางซ้าย"));
     }
     box.append(e);
     return;
@@ -1216,7 +1235,7 @@ async function openProfile(userId, anchor) {
   body.append(el("div", "pc-name", dn(u)), el("div", "pc-user", "@" + u.username + (u.is_guest ? " · ผู้เยี่ยมชม" : "")));
   if (u.custom_status) body.append(el("div", "pc-status", u.custom_status));
   if (u.bio) { body.append(el("div", "pc-label", "เกี่ยวกับฉัน")); body.append(el("div", "pc-bio", u.bio)); }
-  body.append(el("div", "pc-label", "เป็นสมาชิก Nexus ตั้งแต่"));
+  body.append(el("div", "pc-label", "เป็นสมาชิก JLC Nexus Cord ตั้งแต่"));
   body.append(el("div", "pc-bio", new Date(u.created_at).toLocaleDateString("th-TH", { day: "numeric", month: "long", year: "numeric" })));
 
   // roles (in a server)

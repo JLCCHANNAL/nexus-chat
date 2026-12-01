@@ -1,0 +1,9 @@
+target
+*.db
+*.db-wal
+*.db-shm
+nexus_secret.key
+uploads
+.env
+.git
+docs

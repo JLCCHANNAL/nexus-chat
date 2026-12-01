@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         .route("/auth/guest", post(guest))
+        .route("/auth/refresh", post(refresh))
         .route("/me", get(me).patch(update_me))
         .route("/me/claim", post(claim_guest))
         .route("/users/{id}", get(get_user))
@@ -298,6 +299,12 @@ async fn claim_guest(State(st): State<AppState>, user: AuthUser, Json(b): Json<C
     let pu = public_user(&st.db, &user.id).await?;
     st.emit("USER_UPDATE", Audience::All, &pu);
     // New token: the username inside it changed.
+    Ok(Json(auth_response(&st, &user.id).await?))
+}
+
+/// Issues a fresh 7-day token. Called by the client on every visit and periodically while open,
+/// so the session only ends after 7 days without any activity.
+async fn refresh(State(st): State<AppState>, user: AuthUser) -> ApiResult<Value> {
     Ok(Json(auth_response(&st, &user.id).await?))
 }
 

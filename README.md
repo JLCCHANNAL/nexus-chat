@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/logo-wordmark.svg" alt="Nexus" width="360">
+  <img src="docs/logo-wordmark.svg" alt="JLC Nexus Cord" width="520">
 </p>
 
 <p align="center">
-  <b>แอปแชทคอมมิวนิตี้แบบเรียลไทม์ ที่ตั้งเซิร์ฟเวอร์เองได้ เขียนด้วย Rust</b><br>
+  <b>JLC Nexus Cord</b> — <b>แอปแชทคอมมิวนิตี้แบบเรียลไทม์ ที่ตั้งเซิร์ฟเวอร์เองได้ เขียนด้วย Rust</b><br>
   A self-hosted, realtime community chat app — Rust backend, zero-build web client.
 </p>
 
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/chat.jpg" alt="หน้าแชทของ Nexus" width="820">
+  <img src="docs/screenshots/chat.jpg" alt="หน้าแชทของ JLC Nexus Cord" width="820">
 </p>
 
 ---
@@ -28,6 +28,7 @@
 - **โหมดผู้เยี่ยมชม** เข้าใช้ได้ทันทีโดยไม่ต้องสมัคร แล้วค่อยบันทึกบัญชีหรือผูกกับ Google/GitHub ภายหลัง
 - โปรไฟล์: รูปโปรไฟล์ ชื่อที่แสดง คำอธิบายตัวเอง และสถานะข้อความ
 - สถานะ: ออนไลน์ / ไม่อยู่ / ห้ามรบกวน (ปิดแจ้งเตือน) / ซ่อนตัว
+- **ล็อกอินค้างไว้**: ปิดเบราว์เซอร์แล้วกลับมาก็ยังอยู่ในระบบ session ต่ออายุเองทุกครั้งที่เข้าใช้ และหมดอายุเมื่อไม่ได้เข้าใช้เกิน 7 วัน
 
 **แชท**
 - ข้อความเรียลไทม์ผ่าน WebSocket พร้อมสถานะ "กำลังพิมพ์..."
@@ -73,6 +74,13 @@ cargo run --release
 
 > **Windows:** ใช้ `.\run.ps1` ได้เลย สคริปต์นี้แยกไฟล์ build ออกไปไว้ที่ `%LOCALAPPDATA%\nexus-target` เพื่อเลี่ยงปัญหาไฟล์ถูกล็อก
 
+### 🌐 นำขึ้นเว็บจริง (ฟรี)
+
+- **เปิดจากเครื่องตัวเองทันที:** `.\start-public.ps1` จะได้ลิงก์ `https://….trycloudflare.com` ผ่าน Cloudflare Tunnel โดยไม่ต้องสมัครอะไร
+- **ออนไลน์ 24 ชม. ฟรีตลอด:** ใช้ Docker + Caddy (HTTPS อัตโนมัติ) บน Oracle Cloud Always Free
+
+ดูขั้นตอนทั้งหมดใน **[DEPLOY.md](DEPLOY.md)**
+
 ### ตั้งค่าเข้าสู่ระบบด้วย Google / GitHub (ไม่บังคับ)
 
 1. คัดลอก `.env.example` เป็น `.env`
@@ -105,6 +113,8 @@ Browser (HTML/CSS/JS ล้วน)
 | [`src/messages.rs`](src/messages.rs) | ข้อความ รีแอคชัน ปักหมุด ค้นหา และไฟล์แนบ |
 | [`src/dms.rs`](src/dms.rs) | ข้อความส่วนตัว |
 | [`src/gateway.rs`](src/gateway.rs) | WebSocket gateway และสถานะออนไลน์ |
+| [`src/ratelimit.rs`](src/ratelimit.rs) | จำกัดจำนวนคำขอต่อ IP |
+| [`Dockerfile`](Dockerfile), [`deploy/`](deploy/) | Docker และ Caddy สำหรับเซิร์ฟเวอร์จริง |
 | [`static/`](static/) | หน้าเว็บ ไม่ต้อง build |
 
 ### ความปลอดภัย
@@ -113,6 +123,8 @@ Browser (HTML/CSS/JS ล้วน)
 - ข้อความแสดงแบบ escape ก่อนจัดรูปแบบ จึงกัน XSS ได้
 - ไฟล์ที่ไม่ใช่รูปภาพจะถูกบังคับให้ดาวน์โหลด (`Content-Disposition: attachment` + `nosniff`)
 - OAuth ใช้ state ที่เซ็นแล้วคู่กับ cookie แบบ HttpOnly และไม่รวมบัญชีอัตโนมัติจากอีเมลที่ยังไม่ยืนยัน
+- จำกัดจำนวนคำขอต่อ IP (เช่น ล็อกอินได้ 10 ครั้งต่อนาที) กันการเดารหัสผ่านและสแปม
+- ส่ง header `X-Frame-Options: DENY` และ `Referrer-Policy`
 
 ## 📡 API (ย่อ)
 
@@ -120,7 +132,7 @@ Browser (HTML/CSS/JS ล้วน)
 <summary>ดูรายการ endpoint</summary>
 
 ```
-POST /api/auth/register | /api/auth/login | /api/auth/guest      GET /api/auth/providers
+POST /api/auth/register | /api/auth/login | /api/auth/guest | /api/auth/refresh      GET /api/auth/providers
 GET|PATCH /api/me        POST /api/me/claim        GET /api/users/{id}
 GET|POST /api/relationships     PUT|DELETE /api/relationships/{id}     POST /api/relationships/{id}/block
 

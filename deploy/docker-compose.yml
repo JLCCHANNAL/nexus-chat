@@ -1,0 +1,34 @@
+# JLC Nexus Cord on a Linux server (e.g. Oracle Cloud Always Free).
+# Caddy gets a free HTTPS certificate automatically for $DOMAIN.
+#   cp .env.example .env   (set DOMAIN and PUBLIC_URL=https://DOMAIN)
+#   cd deploy
+#   docker compose up -d --build
+services:
+  nexus:
+    build: ..
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+    volumes:
+      - nexus-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: ../.env   # needs DOMAIN=your.domain
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - nexus
+
+volumes:
+  nexus-data:
+  caddy-data:

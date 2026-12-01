@@ -7,11 +7,12 @@ mod gateway;
 mod messages;
 mod oauth;
 mod perms;
+mod ratelimit;
 mod servers;
 mod state;
 mod users;
 
-use std::{collections::HashMap, net::SocketAddr, str::FromStr, sync::Arc};
+use std::{collections::HashMap, net::SocketAddr, path::PathBuf, str::FromStr, sync::Arc};
 
 use axum::{
     http::{header, HeaderValue},
@@ -24,17 +25,24 @@ use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::
 
 use crate::state::{AppState, Config, OAuthProvider};
 
+/// Where data lives: DATA_DIR (e.g. /data in Docker) or the current folder.
+fn data_path(name: &str) -> PathBuf {
+    std::env::var("DATA_DIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(".")).join(name)
+}
+
 /// Reads the JWT signing secret from NEXUS_SECRET, or a local file, creating it on first run.
 fn load_secret() -> anyhow::Result<Vec<u8>> {
-    if let Ok(s) = std::env::var("NEXUS_SECRET") {
-        return Ok(s.into_bytes());
+    if let Ok(s) = std::env::var("NEXUS_SECRET").map(|s| s.trim().to_string()) {
+        if !s.is_empty() {
+            return Ok(s.into_bytes());
+        }
     }
-    let path = "nexus_secret.key";
-    if let Ok(s) = std::fs::read_to_string(path) {
+    let path = data_path("nexus_secret.key");
+    if let Ok(s) = std::fs::read_to_string(&path) {
         return Ok(s.trim().as_bytes().to_vec());
     }
     let secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
-    std::fs::write(path, &secret)?;
+    std::fs::write(&path, &secret)?;
     Ok(secret.into_bytes())
 }
 
@@ -55,7 +63,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://nexus.db".into());
+    if let Ok(dir) = std::env::var("DATA_DIR") {
+        std::fs::create_dir_all(dir)?;
+    }
+    let db_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| format!("sqlite://{}", data_path("nexus.db").display()));
     let options = SqliteConnectOptions::from_str(&db_url)?
         .create_if_missing(true)
         .foreign_keys(true)
@@ -63,9 +75,7 @@ async fn main() -> anyhow::Result<()> {
     let db = SqlitePoolOptions::new().max_connections(8).connect_with(options).await?;
     db::migrate(&db).await?;
 
-    let upload_dir = std::path::PathBuf::from(
-        std::env::var("UPLOAD_DIR").unwrap_or_else(|_| "uploads".into()),
-    );
+    let upload_dir = std::env::var("UPLOAD_DIR").map(PathBuf::from).unwrap_or_else(|_| data_path("uploads"));
     std::fs::create_dir_all(&upload_dir)?;
 
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);
@@ -94,7 +104,8 @@ async fn main() -> anyhow::Result<()> {
         http: reqwest::Client::builder().user_agent("nexus-chat").build()?,
     };
 
-    let static_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/static");
+    let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/static").into());
+    let limiter = ratelimit::RateLimiter::default();
     let api = users::router()
         .merge(servers::router())
         .merge(messages::router())
@@ -111,12 +122,20 @@ async fn main() -> anyhow::Result<()> {
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-cache"),
         ))
+        .layer(SetResponseHeaderLayer::if_not_present(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")))
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        ))
+        .layer(axum::middleware::from_fn_with_state(limiter, ratelimit::middleware))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    tracing::info!("Nexus is running at http://{addr}");
+    // HOST=0.0.0.0 to accept connections from other machines (Docker / a VPS).
+    let host: std::net::IpAddr = std::env::var("HOST").ok().and_then(|h| h.parse().ok()).unwrap_or([127, 0, 0, 1].into());
+    let addr = SocketAddr::new(host, port);
+    tracing::info!("JLC Nexus Cord is running at http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
