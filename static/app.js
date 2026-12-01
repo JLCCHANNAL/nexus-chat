@@ -24,8 +24,9 @@ const P = {
   SEND_MESSAGES: 1 << 7,
   ATTACH_FILES: 1 << 8,
   ADD_REACTIONS: 1 << 9,
+  CONNECT_VOICE: 1 << 10,
 };
-const P_ALL = (1 << 10) - 1;
+const P_ALL = (1 << 11) - 1;
 const PERM_LABELS = [
   ["ADMINISTRATOR", "ผู้ดูแลระบบ", "ทำได้ทุกอย่าง (อันตราย ให้เฉพาะคนที่ไว้ใจ)"],
   ["MANAGE_SERVER", "จัดการเซิร์ฟเวอร์", "เปลี่ยนชื่อ ไอคอน และโค้ดเชิญ"],
@@ -37,6 +38,7 @@ const PERM_LABELS = [
   ["SEND_MESSAGES", "ส่งข้อความ", ""],
   ["ATTACH_FILES", "แนบไฟล์", ""],
   ["ADD_REACTIONS", "เพิ่มรีแอคชัน", ""],
+  ["CONNECT_VOICE", "เข้าห้องเสียง", "เข้าร่วม พูด เปิดกล้อง และแชร์หน้าจอในห้องเสียง"],
 ];
 const STATUS = {
   online: ["ออนไลน์", "var(--ok)"],
@@ -412,7 +414,8 @@ async function selectServer(id) {
   Object.assign(S, { channels, categories, roles, members });
   renderMembers();
   const last = localStorage.getItem("nexus_last_channel_" + id);
-  await selectChannel((S.channels.find((c) => c.id === last) || S.channels[0])?.id);
+  const textChannels = S.channels.filter((c) => c.kind !== "voice").sort((a, b) => a.position - b.position);
+  await selectChannel((textChannels.find((c) => c.id === last) || textChannels[0])?.id);
 }
 
 function renderServerHeader() {
@@ -462,7 +465,8 @@ $("#sidebar-head").addEventListener("click", (e) => {
   if (can(P.MANAGE_SERVER) || can(P.MANAGE_ROLES) || can(P.BAN_MEMBERS))
     items.push(["⚙ ตั้งค่าเซิร์ฟเวอร์", () => openServerSettings()]);
   if (can(P.MANAGE_CHANNELS)) {
-    items.push(["＃ สร้างห้อง", () => createChannel(null)]);
+    items.push(["＃ สร้างห้องแชท", () => createChannel(null)]);
+    items.push(["🔊 สร้างห้องเสียง", () => createChannel(null, "voice")]);
     items.push(["📁 สร้างหมวดหมู่", () => createCategory()]);
   }
   items.push(["🔗 คัดลอกโค้ดเชิญ", () => $("#btn-invite").click()]);
@@ -686,6 +690,7 @@ function renderChannels() {
 }
 
 function channelItem(c, manage) {
+  if (c.kind === "voice") return voiceChannelItem(c, manage);
   let li;
   if (c.dm) {
     li = el("li", "dm");
@@ -708,13 +713,15 @@ function channelItem(c, manage) {
   return li;
 }
 
-async function createChannel(categoryId) {
-  const name = await ask("สร้างห้องแชทใหม่", "เช่น เกม, ดนตรี");
+async function createChannel(categoryId, kind = "text") {
+  const voice = kind === "voice";
+  const name = await ask(voice ? "สร้างห้องเสียงใหม่" : "สร้างห้องแชทใหม่", voice ? "เช่น ห้องเล่นเกม, คุยเล่น" : "เช่น เกม, ดนตรี");
   if (!name) return;
   try {
-    const c = await api(`/servers/${S.server.id}/channels`, { method: "POST", body: { name, category_id: categoryId || "" } });
+    const c = await api(`/servers/${S.server.id}/channels`, { method: "POST", body: { name, kind, category_id: categoryId || "" } });
     if (!S.channels.some((x) => x.id === c.id)) S.channels.push(c);
-    await selectChannel(c.id);
+    if (voice) renderChannels();
+    else await selectChannel(c.id);
   } catch (e) { toast(e.message); }
 }
 async function createCategory() {
@@ -725,6 +732,7 @@ async function createCategory() {
 }
 function editCategory(cat, anchor) {
   openMenu(anchor, [
+    ["🔊 สร้างห้องเสียงในหมวดนี้", () => createChannel(cat.id, "voice")],
     ["✎ เปลี่ยนชื่อ", async () => {
       const name = await ask("เปลี่ยนชื่อหมวดหมู่", "", cat.name);
       if (name) api(`/categories/${cat.id}`, { method: "PATCH", body: { name } }).catch((e) => toast(e.message));
@@ -740,6 +748,7 @@ function editCategory(cat, anchor) {
 // Opening a channel
 // =====================================================================
 async function selectChannel(id) {
+  S.voiceView = false;
   if (!id) {
     S.channel = null;
     if (S.view === "home") return showFriends();
@@ -799,6 +808,7 @@ function renderChatChrome() {
       : S.channel.dm ? "ส่งข้อความถึง @" + S.channel.name : "ส่งข้อความไปที่ #" + S.channel.name;
     $("#btn-attach").classList.toggle("hidden", blocked || (S.view === "server" && !can(P.ATTACH_FILES)));
   }
+  if (typeof voiceChrome === "function") voiceChrome();
 }
 
 function updateTitle() {
@@ -1738,7 +1748,7 @@ function deleteServerTab(c) {
 
 // ---------- channel settings ----------
 function openChannelSettings(ch) {
-  openModal(`แก้ไขห้อง #${ch.name}`, [["ภาพรวม", (c) => {
+  openModal(`แก้ไขห้อง ${ch.kind === "voice" ? "🔊 " : "#"}${ch.name}`, [["ภาพรวม", (c) => {
     const name = inputEl(ch.name, { maxLength: 32 });
     const topic = Object.assign(el("textarea"), { value: ch.topic || "", maxLength: 300, rows: 2, placeholder: "บอกทุกคนว่าห้องนี้คุยเรื่องอะไร" });
     const cat = el("select");
@@ -1756,7 +1766,8 @@ function openChannelSettings(ch) {
     const form = el("form", "settings-form");
     const actions = el("div", "row");
     actions.append(save, del);
-    form.append(field("ชื่อห้อง", name), field("หัวข้อห้อง", topic), field("หมวดหมู่", cat), actions);
+    if (ch.kind === "voice") form.append(field("ชื่อห้อง", name), field("หมวดหมู่", cat), actions);
+    else form.append(field("ชื่อห้อง", name), field("หัวข้อห้อง", topic), field("หมวดหมู่", cat), actions);
     form.onsubmit = async (e) => {
       e.preventDefault();
       try {

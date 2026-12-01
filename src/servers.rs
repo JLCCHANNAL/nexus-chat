@@ -64,8 +64,10 @@ pub struct Channel {
     pub category_id: Option<String>,
     pub position: i64,
     pub created_at: i64,
+    /// "text" | "voice"
+    pub kind: String,
 }
-const CHANNEL_COLS: &str = "id, server_id, name, topic, category_id, position, created_at";
+const CHANNEL_COLS: &str = "id, server_id, name, topic, category_id, position, created_at, kind";
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Category {
@@ -298,6 +300,24 @@ async fn create_server(State(st): State<AppState>, user: AuthUser, Json(b): Json
     .bind(&category)
     .execute(&mut *tx)
     .await?;
+    let voice_category = new_id();
+    sqlx::query("INSERT INTO categories (id, server_id, name, position, created_at) VALUES ($1, $2, $3, 1, $4)")
+        .bind(&voice_category)
+        .bind(&id)
+        .bind("ห้องเสียง")
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO channels (id, server_id, name, created_at, category_id, position, kind)
+         VALUES ($1, $2, 'ห้องนั่งเล่น', $3, $4, 1, 'voice')",
+    )
+    .bind(new_id())
+    .bind(&id)
+    .bind(now)
+    .bind(&voice_category)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     let member = load_member(&st.db, &id, &user.id).await?;
@@ -431,6 +451,8 @@ struct ChannelBody {
     topic: Option<String>,
     /// "" = no category
     category_id: Option<String>,
+    /// "text" (default) or "voice"; only used when creating
+    kind: Option<String>,
 }
 
 async fn create_channel(
@@ -440,7 +462,17 @@ async fn create_channel(
     Json(b): Json<ChannelBody>,
 ) -> ApiResult<Channel> {
     member_perms(&st.db, &server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
-    let name = channel_name(b.name.as_deref().unwrap_or(""))?;
+    let kind = match b.kind.as_deref() {
+        None | Some("text") => "text",
+        Some("voice") => "voice",
+        _ => return Err(AppError::bad_request("ชนิดห้องต้องเป็น text หรือ voice")),
+    };
+    // Voice rooms keep their name as typed (spaces allowed); text channels use-dashes.
+    let name = if kind == "voice" {
+        plain_name(b.name.as_deref().unwrap_or(""), 32, "ชื่อห้อง")?
+    } else {
+        channel_name(b.name.as_deref().unwrap_or(""))?
+    };
     let category = b.category_id.filter(|c| !c.is_empty());
     if let Some(c) = &category {
         check_category(&st.db, &server_id, c).await?;
@@ -455,7 +487,7 @@ async fn create_channel(
         .await?;
     let id = new_id();
     sqlx::query(
-        "INSERT INTO channels (id, server_id, name, created_at, category_id, position, topic) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO channels (id, server_id, name, created_at, category_id, position, topic, kind) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(&id)
     .bind(&server_id)
@@ -464,6 +496,7 @@ async fn create_channel(
     .bind(&category)
     .bind(pos)
     .bind(&topic)
+    .bind(kind)
     .execute(&st.db)
     .await?;
     let channel = get_channel(&st.db, &id).await?;
@@ -480,7 +513,7 @@ async fn update_channel(
     let ch = get_channel(&st.db, &id).await?;
     member_perms(&st.db, &ch.server_id, &user.id).await?.require(perms::MANAGE_CHANNELS)?;
     if let Some(name) = &b.name {
-        let name = channel_name(name)?;
+        let name = if ch.kind == "voice" { plain_name(name, 32, "ชื่อห้อง")? } else { channel_name(name)? };
         sqlx::query("UPDATE channels SET name = $1 WHERE id = $2").bind(name).bind(&id).execute(&st.db).await?;
     }
     if let Some(topic) = &b.topic {

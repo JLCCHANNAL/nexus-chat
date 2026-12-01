@@ -134,6 +134,12 @@ CREATE TABLE IF NOT EXISTS bans (
     PRIMARY KEY (server_id, user_id)
 );
 
+-- v0.3: voice channels
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'text';
+
+-- One-time data migrations
+CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, applied_at BIGINT NOT NULL);
+
 -- One row per direction: friend | incoming | outgoing | blocked
 CREATE TABLE IF NOT EXISTS relationships (
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -149,6 +155,17 @@ pub async fn migrate(db: &PgPool) -> anyhow::Result<()> {
     let mut tx = db.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(4242)").execute(&mut *tx).await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    // Existing servers: let @everyone join voice channels (new servers get it by default).
+    let first = sqlx::query("INSERT INTO app_migrations (name, applied_at) VALUES ('everyone_connect_voice', 0) ON CONFLICT DO NOTHING")
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if first == 1 {
+        sqlx::query("UPDATE roles SET permissions = permissions | $1 WHERE is_default = TRUE")
+            .bind(crate::perms::CONNECT_VOICE)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

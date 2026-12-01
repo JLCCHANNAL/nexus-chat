@@ -14,7 +14,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::{
@@ -22,17 +22,12 @@ use crate::{
     auth::{self, AuthUser},
     error::AppError,
     state::{visible_status, AppState, Audience, Presence},
+    voice,
 };
 
 #[derive(Deserialize)]
 pub struct WsQuery {
     token: String,
-}
-
-#[derive(Deserialize)]
-struct ClientFrame {
-    op: String,
-    channel_id: Option<String>,
 }
 
 pub async fn ws_handler(
@@ -46,6 +41,7 @@ pub async fn ws_handler(
 
 async fn handle_socket(socket: WebSocket, state: AppState, user: AuthUser) {
     let (mut sink, mut stream) = socket.split();
+    let conn_id = api::new_id();
     // Subscribe before anything else so no event is missed.
     let mut events = state.events.subscribe();
 
@@ -84,7 +80,13 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: AuthUser) {
 
     let ready = json!({
         "t": "READY",
-        "d": { "user_id": user.id, "status": chosen, "presences": presences }
+        "d": {
+            "user_id": user.id,
+            "conn_id": conn_id,
+            "status": chosen,
+            "presences": presences,
+            "voice": voice::rooms_for(&state, &servers),
+        }
     });
     if sink.send(Message::Text(ready.to_string().into())).await.is_err() {
         mark_offline(&state, &user);
@@ -127,8 +129,12 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: AuthUser) {
             },
             msg = stream.next() => match msg {
                 Some(Ok(Message::Text(text))) => {
-                    if let Ok(frame) = serde_json::from_str::<ClientFrame>(&text) {
-                        handle_client_frame(&state, &user, frame).await;
+                    if let Ok(frame) = serde_json::from_str::<Value>(&text) {
+                        if let Some(reply) = handle_client_frame(&state, &user, &conn_id, &frame).await {
+                            if sink.send(Message::Text(reply.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
                     }
                 }
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
@@ -137,19 +143,28 @@ async fn handle_socket(socket: WebSocket, state: AppState, user: AuthUser) {
         }
     }
 
+    voice::disconnect(&state, &conn_id);
     mark_offline(&state, &user);
     tracing::info!("gateway: {} disconnected", user.username);
 }
 
-async fn handle_client_frame(state: &AppState, user: &AuthUser, frame: ClientFrame) {
-    if frame.op == "typing" {
-        let Some(channel_id) = frame.channel_id else { return };
-        let Ok(scope) = api::channel_access(&state.db, &channel_id, &user.id).await else { return };
-        state.emit(
-            "TYPING_START",
-            scope.audience(),
-            json!({ "channel_id": channel_id, "user_id": user.id, "username": user.username }),
-        );
+async fn handle_client_frame(state: &AppState, user: &AuthUser, conn_id: &str, frame: &Value) -> Option<Value> {
+    let op = frame["op"].as_str().unwrap_or("");
+    match op {
+        "typing" => {
+            let channel_id = frame["channel_id"].as_str()?.to_string();
+            let scope = api::channel_access(&state.db, &channel_id, &user.id).await.ok()?;
+            state.emit(
+                "TYPING_START",
+                scope.audience(),
+                json!({ "channel_id": channel_id, "user_id": user.id, "username": user.username }),
+            );
+            None
+        }
+        // Keep-alive from the client (also keeps free hosts from sleeping during calls).
+        "ping" => Some(json!({ "t": "PONG", "d": {} })),
+        op if op.starts_with("voice_") => voice::handle(state, user, conn_id, frame).await,
+        _ => None,
     }
 }
 

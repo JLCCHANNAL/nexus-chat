@@ -16,9 +16,10 @@ pub const BAN_MEMBERS: i64 = 1 << 6;
 pub const SEND_MESSAGES: i64 = 1 << 7;
 pub const ATTACH_FILES: i64 = 1 << 8;
 pub const ADD_REACTIONS: i64 = 1 << 9;
+pub const CONNECT_VOICE: i64 = 1 << 10;
 
-pub const ALL: i64 = (1 << 10) - 1;
-pub const DEFAULT_EVERYONE: i64 = SEND_MESSAGES | ATTACH_FILES | ADD_REACTIONS;
+pub const ALL: i64 = (1 << 11) - 1;
+pub const DEFAULT_EVERYONE: i64 = SEND_MESSAGES | ATTACH_FILES | ADD_REACTIONS | CONNECT_VOICE;
 
 #[derive(Debug, Clone)]
 pub struct MemberPerms {

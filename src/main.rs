@@ -11,6 +11,7 @@ mod ratelimit;
 mod servers;
 mod state;
 mod users;
+mod voice;
 
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf, str::FromStr, sync::Arc};
 
@@ -106,6 +107,8 @@ async fn main() -> anyhow::Result<()> {
         jwt_secret: Arc::new(load_secret()?),
         presence: Arc::new(std::sync::Mutex::new(HashMap::new())),
         config: Arc::new(config),
+        voice: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        ice_servers: Arc::new(voice::ice_servers_from_env()),
         http: reqwest::Client::builder().user_agent("nexus-chat").build()?,
     };
 

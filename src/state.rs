@@ -68,6 +68,10 @@ pub struct AppState {
     /// user id -> presence, for users with at least one open gateway connection
     pub presence: Arc<Mutex<HashMap<String, Presence>>>,
     pub config: Arc<Config>,
+    /// channel id -> people in that voice room
+    pub voice: Arc<Mutex<HashMap<String, crate::voice::VoiceRoom>>>,
+    /// WebRTC ICE servers handed to clients joining voice
+    pub ice_servers: Arc<serde_json::Value>,
     pub http: reqwest::Client,
 }
 
