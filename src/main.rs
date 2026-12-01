@@ -81,9 +81,9 @@ async fn main() -> anyhow::Result<()> {
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3000);
     let config = Config {
         public_url: std::env::var("PUBLIC_URL")
-            .unwrap_or_else(|_| format!("http://localhost:{port}"))
-            .trim_end_matches('/')
-            .to_string(),
+            .ok()
+            .map(|u| u.trim().trim_end_matches('/').to_string())
+            .filter(|u| !u.is_empty()),
         google: provider("GOOGLE"),
         github: provider("GITHUB"),
     };

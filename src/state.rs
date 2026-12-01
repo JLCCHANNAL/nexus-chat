@@ -52,8 +52,10 @@ pub struct OAuthProvider {
 
 #[derive(Clone)]
 pub struct Config {
-    /// Base URL the browser uses, e.g. http://localhost:3000 (used for OAuth redirects).
-    pub public_url: String,
+    /// Fixed base URL for OAuth redirects (PUBLIC_URL). When unset, it is taken from
+    /// each request's Host / X-Forwarded-* headers, so the same server works on
+    /// localhost, a tunnel or a real domain without changes.
+    pub public_url: Option<String>,
     pub google: Option<OAuthProvider>,
     pub github: Option<OAuthProvider>,
 }

@@ -75,8 +75,20 @@ fn provider_config<'a>(st: &'a AppState, provider: &str) -> Option<&'a OAuthProv
     }
 }
 
-fn redirect_uri(st: &AppState, provider: &str) -> String {
-    format!("{}/auth/{provider}/callback", st.config.public_url)
+/// The site's own base URL as the browser sees it.
+fn base_url(st: &AppState, headers: &HeaderMap) -> String {
+    if let Some(url) = &st.config.public_url {
+        return url.clone();
+    }
+    let get = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(|v| v.split(',').next().unwrap_or("").trim().to_string());
+    let host = get("x-forwarded-host").or_else(|| get("host")).unwrap_or_else(|| "localhost:3000".into());
+    let local = host.starts_with("localhost") || host.starts_with("127.0.0.1");
+    let proto = get("x-forwarded-proto").unwrap_or_else(|| if local { "http".into() } else { "https".into() });
+    format!("{proto}://{host}")
+}
+
+fn redirect_uri(base: &str, provider: &str) -> String {
+    format!("{base}/auth/{provider}/callback")
 }
 
 fn fail(msg: &str) -> Response {
@@ -97,7 +109,12 @@ struct StartQuery {
     link: Option<String>,
 }
 
-async fn start(State(st): State<AppState>, Path(provider): Path<String>, Query(q): Query<StartQuery>) -> Response {
+async fn start(
+    State(st): State<AppState>,
+    Path(provider): Path<String>,
+    Query(q): Query<StartQuery>,
+    headers: HeaderMap,
+) -> Response {
     let Some(cfg) = provider_config(&st, &provider) else {
         return fail("ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วยบริการนี้ (ดูวิธีตั้งค่าใน README)");
     };
@@ -112,7 +129,8 @@ async fn start(State(st): State<AppState>, Path(provider): Path<String>, Query(q
     let Ok(state) = sign(&st, &StateClaims { nonce: nonce.clone(), provider: provider.clone(), link, exp: exp_in(600) }) else {
         return fail("เริ่มการเข้าสู่ระบบไม่สำเร็จ");
     };
-    let redirect = redirect_uri(&st, &provider);
+    let base = base_url(&st, &headers);
+    let redirect = redirect_uri(&base, &provider);
     let url = match provider.as_str() {
         "google" => reqwest::Url::parse_with_params(
             "https://accounts.google.com/o/oauth2/v2/auth",
@@ -136,7 +154,7 @@ async fn start(State(st): State<AppState>, Path(provider): Path<String>, Query(q
         ),
     };
     let url = url.expect("valid provider url");
-    let secure = if st.config.public_url.starts_with("https://") { "; Secure" } else { "" };
+    let secure = if base.starts_with("https://") { "; Secure" } else { "" };
     let cookie = format!("{COOKIE}={nonce}; HttpOnly; SameSite=Lax; Path=/auth; Max-Age=600{secure}");
     (AppendHeaders([(header::SET_COOKIE, cookie)]), Redirect::to(url.as_str())).into_response()
 }
@@ -191,9 +209,10 @@ async fn callback(
         return (clear, fail("ยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วยบริการนี้")).into_response();
     };
 
+    let redirect = redirect_uri(&base_url(&st, &headers), &provider);
     let profile = match provider.as_str() {
-        "google" => google_profile(&st, &cfg, &code).await,
-        _ => github_profile(&st, &cfg, &code).await,
+        "google" => google_profile(&st, &cfg, &code, &redirect).await,
+        _ => github_profile(&st, &cfg, &code, &redirect).await,
     };
     let profile = match profile {
         Ok(p) => p,
@@ -293,8 +312,7 @@ async fn insert_identity(st: &AppState, provider: &str, p: &ProviderProfile, use
     Ok(())
 }
 
-async fn google_profile(st: &AppState, cfg: &OAuthProvider, code: &str) -> anyhow::Result<ProviderProfile> {
-    let redirect = redirect_uri(st, "google");
+async fn google_profile(st: &AppState, cfg: &OAuthProvider, code: &str, redirect: &str) -> anyhow::Result<ProviderProfile> {
     let token: Value = st
         .http
         .post("https://oauth2.googleapis.com/token")
@@ -302,7 +320,7 @@ async fn google_profile(st: &AppState, cfg: &OAuthProvider, code: &str) -> anyho
             ("code", code),
             ("client_id", cfg.client_id.as_str()),
             ("client_secret", cfg.client_secret.as_str()),
-            ("redirect_uri", redirect.as_str()),
+            ("redirect_uri", redirect),
             ("grant_type", "authorization_code"),
         ])
         .send()
@@ -335,8 +353,7 @@ async fn google_profile(st: &AppState, cfg: &OAuthProvider, code: &str) -> anyho
     Ok(ProviderProfile { id, email, name: info["name"].as_str().map(str::to_string), username_hint: hint })
 }
 
-async fn github_profile(st: &AppState, cfg: &OAuthProvider, code: &str) -> anyhow::Result<ProviderProfile> {
-    let redirect = redirect_uri(st, "github");
+async fn github_profile(st: &AppState, cfg: &OAuthProvider, code: &str, redirect: &str) -> anyhow::Result<ProviderProfile> {
     let token: Value = st
         .http
         .post("https://github.com/login/oauth/access_token")
@@ -345,7 +362,7 @@ async fn github_profile(st: &AppState, cfg: &OAuthProvider, code: &str) -> anyho
             ("client_id", cfg.client_id.as_str()),
             ("client_secret", cfg.client_secret.as_str()),
             ("code", code),
-            ("redirect_uri", redirect.as_str()),
+            ("redirect_uri", redirect),
         ])
         .send()
         .await?
